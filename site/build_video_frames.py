@@ -1,19 +1,23 @@
-"""Build the nine captioned storyboard slides for the 55-second walkthrough.
+"""Build the nine captioned slides for the 50-second walkthrough, and the video itself.
 
-    python3 build_video_frames.py
+    python3 build_video_frames.py            slides, frames, dist/demo.mp4, dist/demo-poster.png
+    python3 build_video_frames.py --slides   slides only
 
 Writes .video_frames/slide_01.html to slide_09.html, each a self-contained
-1280x720 page in the same lab-notebook look as the site. Everything shown is
+1280x720 page in the same enamel, jet and vermilion look as the site, with the
+enamel ground and the dark inspection well taking turns. Everything shown is
 read at build time from the climate example in ../examples: the raw sample
 transcript, records.json, PROVENANCE.md, ro-crate-metadata.json and
 disclosure.txt. The leak-gate slide runs the real `labnote verify`, once on the
 example and once on a throwaway copy with an email address planted in it.
 
 The video has no audio, so each slide carries a large caption bar that still
-reads at thumbnail size.
+reads at thumbnail size. The build stops if any slide's content runs past its
+1280x720 frame.
 """
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -24,117 +28,143 @@ import build as site
 
 OUT = site.SITE / ".video_frames"
 PLANTED = "bob@secret.org"
-AGENTS = ["Claude Code", "Codex CLI", "Cursor", "GitHub Copilot", "Gemini CLI"]
 KIND_LABELS = {"secrets": "secret", "emails": "email", "paths": "home path", "ips": "IP address", "custom": "custom pattern"}
+DARK = {2, 4, 6, 8}  # slides set in the inspection well
+SECONDS = [5.0, 6.0, 5.5, 6.0, 6.0, 5.5, 5.5, 5.5, 5.0]  # 50 seconds in all
+FADE = 0.4
 
 CSS = """
+*,*::before,*::after{box-sizing:border-box}
 html,body{margin:0}
-body{width:1280px;height:720px;overflow:hidden;background:var(--paper);color:var(--ink);font:400 19px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
-code{font-family:var(--mono);font-size:.92em}
-.slide{position:relative;width:1280px;height:720px;overflow:hidden;display:grid;grid-template-rows:60px minmax(0,1fr) 128px}
-.topbar{display:flex;align-items:center;justify-content:space-between;padding:0 56px;border-bottom:1px solid var(--rule)}
-.wordmark{display:flex;align-items:center;gap:10px;font:600 17px/1 var(--mono);letter-spacing:-.01em}
-.where{display:flex;align-items:baseline;gap:22px;font:400 14px/1 var(--mono);color:var(--slate)}
-.where .chapter{letter-spacing:.07em;text-transform:uppercase}
-.where b{color:var(--ink);font-weight:600}
-.content{position:relative;min-height:0;padding:30px 56px;display:flex;flex-direction:column;justify-content:center}
-.caption{position:relative;display:flex;align-items:center;padding:0 56px 14px;background:var(--ink);color:var(--paper)}
-.caption p{margin:0;font:600 31px/1.24 var(--sans);letter-spacing:-.006em;text-wrap:balance}
-.progress{position:absolute;left:56px;right:56px;bottom:16px;height:3px;display:grid;grid-template-columns:repeat(9,1fr);gap:4px}
-.progress i{background:rgba(250,248,243,.26)}
-.progress i.on{background:var(--paper)}
+body{width:1280px;height:720px;overflow:hidden;background:var(--paper);color:var(--ink);font:400 19px/1.5 var(--font-ui);-webkit-font-smoothing:antialiased}
+p,h1,h2,dl,dd,ol,ul,pre{margin:0}
+ol,ul{padding:0;list-style:none}
+code,.mono{font-family:var(--font-mono);font-stretch:82%;letter-spacing:-.01em}
+code{font-size:.86em}
+.slide{position:relative;width:1280px;height:720px;overflow:hidden;display:grid;grid-template-rows:58px minmax(0,1fr) 132px;background:var(--paper)}
+.slide.dark{background:var(--well);color:var(--well-ink)}
+.topbar{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;padding:0 56px;border-bottom:1px solid var(--rule)}
+.dark .topbar{border-bottom-color:var(--well-rule)}
+.wordmark{display:flex;align-items:center;gap:11px;font:900 19px/1 var(--font-ui);font-stretch:112%;letter-spacing:.02em}
+.where{display:flex;align-items:baseline;gap:22px;font:500 13px/1 var(--font-mono);font-stretch:80%;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-2)}
+.dark .where{color:var(--well-muted)}
+.where b{font-weight:600;color:var(--ink)}
+.dark .where b{color:var(--well-ink)}
+.content{position:relative;min-height:0;padding:26px 56px;display:flex;flex-direction:column;justify-content:center}
+.content>svg.art{position:absolute;inset:0;width:100%;height:100%}
+.caption{position:relative;z-index:2;display:flex;align-items:center;gap:22px;padding:8px 56px 0;background:var(--ink);color:var(--paper)}
+.caption::before{content:"";flex:none;width:14px;height:14px;background:var(--verm)}
+.caption p{font:700 30px/1.2 var(--font-ui);letter-spacing:-.012em;text-wrap:balance}
+.progress{position:absolute;left:0;right:0;top:0;height:6px;display:grid;grid-template-columns:repeat(9,1fr);gap:3px;background:var(--ink)}
+.progress i{background:#3A3E42}
+.progress i.done{background:var(--paper)}
+.progress i.on{background:var(--verm)}
 
-.label{font:400 13px/1.3 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--slate)}
-.sheet{background:var(--sheet);border:1px solid var(--rule)}
-.sheet-head{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:11px 20px;border-bottom:1px solid var(--rule);background:var(--paper);font:400 14px/1.3 var(--mono);color:var(--slate)}
-.sheet-head b{color:var(--ink);font-weight:600}
-.sq{display:inline-block;width:10px;height:10px;margin-right:9px}
-.sq.crimson{background:var(--crimson)}.sq.green{background:var(--green)}
-.turn{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px solid var(--rule)}
-.sheet-head+.turn{border-top:0}
-.turn .who{padding:17px 0 0 20px;font:600 12px/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase}
-.turn .say{padding:13px 22px 15px 18px;border-left:1px solid var(--rule);overflow-wrap:anywhere}
-.cut{color:var(--slate)}
+.lab{font:500 12.5px/1.4 var(--font-mono);font-stretch:80%;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
+.dark .lab{color:var(--well-muted)}
+.legend{font:600 12px/1.25 var(--font-ui);font-stretch:88%;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.dark .legend{color:var(--well-muted)}
 .cols{display:grid;gap:28px;align-items:stretch}
+.panel{background:var(--well-2);color:var(--well-ink)}
+.panel-head{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:11px 18px;border-bottom:1px solid var(--well-rule);font:500 12.5px/1.3 var(--font-mono);font-stretch:80%;letter-spacing:.08em;text-transform:uppercase;color:var(--well-muted)}
+.panel-head b{font-weight:600;color:var(--well-ink)}
+.sq{display:inline-block;width:10px;height:10px;margin-right:10px}
+.sq.exposed{background:var(--post-lit)}.sq.clear{background:var(--pass-lit)}
+.turn{display:grid;grid-template-columns:124px minmax(0,1fr);border-top:1px solid var(--well-rule)}
+.panel-head+.turn{border-top:0}
+.turn .who{padding:17px 0 0 18px;font:600 11.5px/1.5 var(--font-mono);font-stretch:80%;letter-spacing:.07em;text-transform:uppercase;color:var(--well-muted)}
+.turn .say{padding:13px 20px 15px 16px;border-left:1px solid var(--well-rule);overflow-wrap:anywhere}
+.cut{color:var(--well-muted)}
+.leak{padding:1px 4px;background:rgba(255,145,126,.13);color:var(--post-lit);font-family:var(--font-mono);font-stretch:82%;font-size:.84em;font-weight:500;box-shadow:inset 0 -2px 0 var(--post-lit);-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.leak.is-red{padding:2px 7px;background:var(--well-ink);color:var(--well);font-weight:600;white-space:nowrap;box-shadow:none}
+.rx{padding:1px 6px;background:#1D1B17;color:#FEFDFA;font-family:var(--font-mono);font-stretch:82%;font-size:.78em;font-weight:600;white-space:nowrap}
+.dark .panel .rx{background:var(--well-ink);color:var(--well)}
 
-.margin{position:absolute;top:0;bottom:0;left:112px;width:1px;background:var(--rule)}
-.big{margin:0 0 0 88px;font:500 66px/1.12 var(--serif);letter-spacing:-.018em}
-.big span{display:block}
-.big .dim{color:var(--slate)}
-.big em{font-weight:400;text-decoration:underline;text-decoration-color:var(--crimson);text-decoration-thickness:4px;text-underline-offset:9px}
+/* 1 and 9: monumental type on the enamel */
+.big{position:relative;font:900 70px/.92 var(--font-ui);letter-spacing:-.028em;text-transform:uppercase}
+.big span{display:block;width:max-content;white-space:nowrap}
+.big .dim{margin:.16em 0;font-size:.5em;font-weight:300;letter-spacing:0;display:flex;align-items:center;gap:.4em;padding-right:.4em;background:var(--paper)}
+.big .dim i{width:2em;height:2px;background:var(--ink)}
+.big .out{color:var(--paper);letter-spacing:-.006em;-webkit-text-stroke:.034em var(--ink);paint-order:stroke fill}
 
-.found{display:flex;flex-direction:column}
-.found .n{font:500 104px/.9 var(--serif);color:var(--crimson);letter-spacing:-.03em}
-.found .n+div{margin:10px 0 18px;font:600 20px/1.3 var(--sans)}
-.found ol{margin:0;padding:0;list-style:none;border-top:1px solid var(--ink)}
-.found li{display:grid;grid-template-columns:108px minmax(0,1fr);gap:12px;padding:9px 0;border-bottom:1px solid var(--rule);font:400 15px/1.4 var(--mono)}
-.found li span:first-child{color:var(--slate)}
-.found li span:last-child{color:var(--crimson);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 2: what one session holds */
+.found .n{font:900 150px/.8 var(--font-ui);letter-spacing:-.04em;color:var(--post-lit)}
+.found .n+div{margin:16px 0 16px;font:700 20px/1.25 var(--font-ui);letter-spacing:-.01em}
+.found ol{border-top:2px solid var(--well-ink)}
+.found li{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px;padding:9px 0;border-bottom:1px solid var(--well-rule);font:500 13.5px/1.4 var(--font-mono);font-stretch:82%}
+.found li span:first-child{color:var(--well-muted);text-transform:uppercase;letter-spacing:.06em;font-size:11.5px;line-height:1.7}
+.found li span:last-child{color:var(--post-lit);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-.term{background:var(--ink);color:var(--paper);border:1px solid var(--ink)}
-.term-head{padding:12px 24px;border-bottom:1px solid rgba(250,248,243,.24);font:400 14px/1.3 var(--mono);color:rgba(250,248,243,.78)}
-.term pre{margin:0;padding:20px 24px 24px;font:400 19px/1.62 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
-.term .p{color:rgba(250,248,243,.62)}
+/* 3 and 7: the terminal, a jet block on the enamel */
+.term{position:relative;background:var(--ink);color:var(--paper)}
+.term-head{display:flex;justify-content:space-between;padding:12px 24px;border-bottom:1px solid rgba(243,244,241,.22);font:500 12.5px/1.3 var(--font-mono);font-stretch:80%;letter-spacing:.08em;text-transform:uppercase;color:#B7BAB4}
+.term pre{padding:20px 24px 24px;font:400 18.5px/1.66 var(--font-mono);font-stretch:82%;white-space:pre-wrap;overflow-wrap:anywhere}
+.term .p{color:#B7BAB4}
 .term .cmd{font-weight:600}
-.term .o{color:rgba(250,248,243,.86)}
-.tag{padding:1px 8px;font-weight:700;color:#fff}
-.tag.ok{background:var(--green)}.tag.fail{background:var(--crimson)}
-.facts{display:grid;grid-template-columns:repeat(3,1fr);margin-top:22px;border-top:1px solid var(--ink);border-bottom:1px solid var(--rule)}
-.facts div{padding:14px 0 15px 22px;border-left:1px solid var(--rule)}
-.facts div:first-child{border-left:0;padding-left:0}
-.facts b{display:block;font:500 40px/1 var(--serif)}
-.facts span{font:400 15px/1.4 var(--mono);color:var(--slate)}
+.term .o{color:#D9DBD6}
+.tag{margin-right:4px;padding:2px 9px;font-weight:700;color:#FDFCF8}
+.tag.ok{background:var(--pass)}.tag.fail{background:var(--post)}
+.facts{position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:0 28px;margin-top:26px}
+.facts div{padding-top:12px;border-top:2px solid var(--ink)}
+.facts b{display:block;margin-top:6px;font:900 44px/1 var(--font-ui);letter-spacing:-.03em}
 
+/* 4: before and after the redactor */
 .arrow{align-self:center;width:44px}
-.audit{display:grid;grid-template-columns:repeat(5,1fr);margin-top:20px;background:var(--sheet);border:1px solid var(--rule)}
-.audit div{padding:11px 0 12px 20px;border-left:1px solid var(--rule)}
-.audit div:first-child{border-left:0}
-.audit b{display:block;font:500 34px/1.05 var(--serif)}
-.audit span{font:400 14px/1.2 var(--mono);color:var(--slate)}
+.tally{display:grid;grid-template-columns:repeat(5,1fr);margin-top:20px;border-top:1px solid var(--well-rule);border-bottom:1px solid var(--well-rule)}
+.tally div{padding:11px 0 12px 20px;border-left:1px solid var(--well-rule)}
+.tally div:first-child{border-left:0;padding-left:0}
+.tally b{display:block;font:900 38px/1 var(--font-ui);letter-spacing:-.03em;color:var(--pass-lit)}
+.tally .legend{display:block;margin-top:5px}
 
+/* 5 and 8: a sheet of paper */
+.sheet{background:#FEFDFA;color:#1D1B17;font-family:var(--font-report)}
+.slide:not(.dark) .sheet{border-top:3px solid var(--ink)}
+.sheet .legend{color:#6C675E}
 .prov{padding:22px 28px 24px}
-.prov h2{margin:0;font:500 27px/1.25 var(--serif)}
-.prov .sha{font:600 .72em var(--mono);color:var(--cobalt);text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:5px;margin-right:12px}
-.prov .meta{margin:7px 0 0;font:400 14.5px/1.4 var(--mono);color:var(--slate)}
-.prov .cols{grid-template-columns:1fr 1fr;gap:34px;margin-top:16px;padding-top:15px;border-top:1px solid var(--rule);font-size:16.5px;line-height:1.46}
-.prov .label{margin:0 0 5px}
-.prov .label:not(:first-child){margin-top:14px}
-.prov p{margin:0}
-.prov ul{margin:0;padding:0;list-style:none}
+.prov-hdr{display:flex;justify-content:space-between;gap:16px;padding-bottom:9px;border-bottom:1px solid #1D1B17;font:500 12.5px/1.3 var(--font-mono);font-stretch:80%;color:#6C675E}
+.prov-hdr b{color:#1D1B17;font-weight:600}
+.prov h2{margin-top:15px;font:700 27px/1.25 var(--font-report)}
+.prov .sha{margin-right:12px;padding:3px 8px;background:#1D1B17;color:#FEFDFA;font:600 .6em var(--font-mono);font-stretch:82%;vertical-align:.2em}
+.prov .cols{grid-template-columns:1fr 1fr;gap:34px;margin-top:14px;padding-top:14px;border-top:1px solid #CFCABF;font-size:16.5px;line-height:1.46}
+.prov .legend{margin:0 0 5px}
+.prov .legend:not(:first-child){margin-top:14px}
 .prov li{position:relative;padding-left:17px}
 .prov li+li{margin-top:6px}
-.prov li::before{content:"";position:absolute;left:0;top:.56em;width:6px;height:6px;background:var(--ink)}
-.prov .more{margin-top:6px;padding-left:17px;color:var(--slate)}
-.tick{display:flex;align-items:center;gap:13px;margin-top:14px;padding:12px 14px;border:1px solid var(--ink);background:var(--paper);font:600 17.5px/1.3 var(--sans)}
-.box{width:22px;height:22px;flex:none;border:2px solid var(--ink);background:#fff}
-
-.json{padding:18px 24px 20px;font:400 15.5px/1.58 var(--mono)}
-.jl{padding-left:calc(var(--i)*2ch);overflow-wrap:anywhere}
-.graph{display:flex;flex-direction:column;justify-content:center}
-.node{padding:13px 18px 14px;background:var(--sheet);border:1px solid var(--rule)}
-.node.main{border-color:var(--ink)}
-.node b{display:block;font:600 19px/1.3 var(--mono);color:var(--cobalt)}
-.node span{display:block;margin-top:3px;font-size:16px;line-height:1.4;overflow-wrap:anywhere}
-.link{display:flex;align-items:center;gap:12px;height:38px;margin-left:30px;padding-left:16px;border-left:2px solid var(--ink);font:400 14px/1 var(--mono);color:var(--slate)}
-.zenodo{margin-top:18px;padding-top:13px;border-top:1px solid var(--ink);font:600 17px/1.4 var(--sans)}
-.zenodo span{display:block;font:400 14px/1.5 var(--mono);color:var(--slate)}
-
-.disc{padding:24px 30px 28px;font:400 23px/1.5 var(--serif)}
+.prov li::before{content:"";position:absolute;left:0;top:.56em;width:6px;height:6px;background:#1D1B17}
+.prov .more{margin-top:6px;padding-left:17px;color:#6C675E}
+.tick{display:flex;align-items:center;gap:14px;margin-top:14px;padding:13px 16px;background:#1D1B17;color:#FEFDFA;font:700 17px/1.3 var(--font-ui)}
+.box{width:24px;height:24px;flex:none;border:2px solid #FEFDFA}
+.disc{padding:24px 30px 28px;font:400 22.5px/1.5 var(--font-report)}
 .side{display:flex;flex-direction:column;gap:18px;min-width:0}
-.cff{padding:16px 22px;font:400 14.5px/1.62 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
-.checks{padding:14px 22px 16px;font:400 14.5px/1.85 var(--mono)}
-.checks div{white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.cff{padding:15px 18px;font:400 13.5px/1.62 var(--font-mono);font-stretch:82%;white-space:pre-wrap;overflow-wrap:anywhere}
+.checks{padding:14px 18px 16px;display:grid;gap:8px;font:400 13px/1.4 var(--font-mono);font-stretch:82%}
+.checks li{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:center}
+.checks li span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.checks i{width:12px;height:12px;border:1.5px solid var(--well-muted)}
+.checks .is-on i{border-color:var(--pass-lit);background:var(--pass-lit)}
 
-.end{margin-left:88px}
-.end .wm{display:flex;align-items:center;gap:22px;font:600 68px/1 var(--mono);letter-spacing:-.03em}
-.end .wm svg{width:64px;height:64px}
-.end .line{margin:20px 0 0;font:400 italic 42px/1.2 var(--serif)}
-.end dl{display:grid;grid-template-columns:150px 1fr;gap:0;margin:34px 0 0;max-width:980px;border-top:1px solid var(--ink)}
-.end dt{padding:13px 0;border-bottom:1px solid var(--rule);font:400 14px/1.7 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--slate)}
-.end dd{margin:0;padding:12px 0;border-bottom:1px solid var(--rule);font:500 20px/1.4 var(--sans)}
+/* 6: the RO-Crate record */
+.json{padding:16px 20px 18px;font:400 15px/1.6 var(--font-mono);font-stretch:82%}
+.jl{padding-left:calc(var(--i)*2ch);overflow-wrap:anywhere}
+.jk{color:var(--pre-lit)}.jk.kw{color:var(--well-ink);font-weight:600}.js{color:var(--well-ink)}.jp{color:var(--well-muted)}
+.graph{display:flex;flex-direction:column;justify-content:center}
+.node{padding:13px 18px 14px;background:var(--well-2);box-shadow:inset 3px 0 0 var(--well-muted)}
+.node.main{box-shadow:inset 3px 0 0 var(--std-lit)}
+.node b{display:block;font:600 18px/1.3 var(--font-mono);font-stretch:82%;color:var(--pre-lit)}
+.node span{display:block;margin-top:3px;font-size:16px;line-height:1.4;overflow-wrap:anywhere}
+.link{display:flex;align-items:center;gap:12px;height:36px;margin-left:30px;padding-left:16px;border-left:2px solid var(--well-ink);font:500 12px/1 var(--font-mono);font-stretch:80%;letter-spacing:.08em;text-transform:uppercase;color:var(--well-muted)}
+.zenodo{margin-top:18px;padding-top:13px;border-top:2px solid var(--well-ink);font:700 18px/1.4 var(--font-ui)}
+.zenodo span{display:block;margin-top:2px;font:400 13px/1.5 var(--font-mono);font-stretch:82%;color:var(--well-muted)}
+
+/* 9: the close */
+.end{position:relative}
+.end .big{font-size:84px}
+.end dl{display:grid;grid-template-columns:170px minmax(0,1fr);margin-top:34px;max-width:760px;border-top:2px solid var(--ink);background:var(--paper)}
+.end dt{padding:14px 0 12px;border-bottom:1px solid var(--rule);font:500 12.5px/1.7 var(--font-mono);font-stretch:80%;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
+.end dd{padding:11px 0 12px;border-bottom:1px solid var(--rule);font:800 21px/1.4 var(--font-ui);letter-spacing:-.012em}
 """
 
-ARROW = '<svg class="arrow" viewBox="0 0 44 20" aria-hidden="true"><path d="M0 10h40M31 2l9 8-9 8" fill="none" stroke="#16181D" stroke-width="2.2"/></svg>'
+ARROW = '<svg class="arrow" viewBox="0 0 44 20" aria-hidden="true"><path d="M0 10h40M31 2l9 8-9 8" fill="none" stroke="#ECE8DE" stroke-width="2.2"/></svg>'
 
 
 def run_verify(repo):
@@ -182,7 +212,7 @@ def tagged(line):
     return site.esc(line)
 
 
-def terminal(title, lines):
+def terminal(title, note, lines):
     """lines: ('$', command) or ('', output)."""
     rows = []
     for prompt, text in lines:
@@ -190,7 +220,7 @@ def terminal(title, lines):
             rows.append(f'<span class="p">$ </span><span class="cmd">{site.esc(text)}</span>')
         else:
             rows.append(f'<span class="o">{tagged(text)}</span>')
-    return f'<div class="term"><div class="term-head">{site.esc(title)}</div><pre>{chr(10).join(rows)}</pre></div>'
+    return f'<div class="term"><div class="term-head"><span>{site.esc(title)}</span><span>{site.esc(note)}</span></div><pre>{chr(10).join(rows)}</pre></div>'
 
 
 def action_json(action):
@@ -220,10 +250,21 @@ def action_json(action):
     return "".join(f'<div class="jl" style="--i:{depth}">{line}</div>' for depth, line in lines)
 
 
+def art(figure=None, crosses=()):
+    """The enamel slides' backdrop: the hero's ground mesh, registration crosses and, if asked, the figure."""
+    marks = "".join(site.cross(x, y, 4.5 if hot else 3.5, site.VERM if hot else "#8A8D89", 1.3 if hot else 1) for x, y, hot in crosses)
+    return (
+        '<svg class="art" viewBox="0 0 1280 530" preserveAspectRatio="xMidYMid slice" aria-hidden="true">'
+        + site.mesh_svg(1280, 530, t=14, horizon=0.52, rows=20, alpha=0.22)
+        + marks
+        + (figure or "")
+        + "</svg>"
+    )
+
+
 def slides():
     d = site.load_demo(site.DEMOS[0])
     r, counts, total = d["record"], d["counts"], d["total"]
-    audit = ", ".join(f"{k}={r['redaction_counts'][k]}" for k in site.KINDS)
     repo = site.redact_text(d["session_obj"].cwd or d["repo_name"])[0]
     graph = d["crate"]["@graph"]
     action = next(e for e in graph if e.get("@type") == "CreateAction")
@@ -232,13 +273,16 @@ def slides():
     para, checks, cff = site.split_disclosure(d["disclosure"])
     checklist = ""
     if checks:
-        rows = "".join(f"<div>{site.esc(line)}</div>" for line in checks[1])
-        checklist = f'<div class="sheet"><div class="sheet-head"><b>Reviewer checklist</b><span>{len(checks[1])} lines</span></div><div class="checks">{rows}</div></div>'
+        rows = "".join(
+            f'<li class="{"is-on" if line.startswith("[x]") else ""}"><i></i><span>{site.esc(line[3:].strip())}</span></li>' for line in checks[1]
+        )
+        checklist = f'<div class="panel"><div class="panel-head"><b>Reviewer checklist</b><span>{len(checks[1])} lines</span></div><ul class="checks">{rows}</ul></div>'
     clean, dirty, dirty_code = gate(d)
     leaks = [s for _, segments in d["turns"] for s in segments if s[0]]
 
     found = "".join(f"<li><span>{KIND_LABELS[kind]}</span><span>{site.esc(raw)}</span></li>" for kind, raw, _ in leaks)
-    cells = "".join(f"<div><b>{counts[k]}</b><span>{k}</span></div>" for k in site.KINDS)
+    cells = "".join(f'<div><b>{counts[k]}</b><span class="legend">{k}</span></div>' for k in site.KINDS)
+
     def more(values, shown):
         left = len(values) - shown
         return f'<p class="more">and {left} more in PROVENANCE.md</p>' if left > 0 else ""
@@ -248,19 +292,23 @@ def slides():
 
     return [
         (
-            f"""<div class="margin"></div><h1 class="big"><span>AI writes the analysis code.</span><span class="dim">The terminal closes.</span><span>The scientific reasoning <em>vanishes.</em></span></h1>""",
+            art(site.figure_svg(1010, 232, 40, t=13.2, disc=(1136, 126, 112)), [(520, 60, 0), (700, 36, 0), (604, 150, 1), (1236, 420, 0)])
+            + '<h1 class="big"><span>AI writes the</span><span>analysis code.</span>'
+            '<span class="dim"><i></i>The terminal closes.</span><span class="out">The reasoning</span><span class="out">vanishes.</span></h1>',
             "AI agents write research code in minutes. The reasoning behind it is never written down.",
         ),
         (
             f"""<div class="cols" style="grid-template-columns:minmax(0,1fr) 330px;align-items:center">
-<div class="sheet"><div class="sheet-head"><span><span class="sq crimson"></span><b>{site.esc(d["session"])}</b></span><span>raw local session</span></div>{turns_html(d, False)}</div>
+<div class="panel"><div class="panel-head"><span><span class="sq exposed"></span><b>{site.esc(d["session"])}</b></span><span>raw local session</span></div>{turns_html(d, False)}</div>
 <div class="found"><div class="n">{total}</div><div>sensitive items in one prompt and one reply</div><ol>{found}</ol></div>
 </div>""",
             f"One real session transcript holds {total} things a lab could never publish.",
         ),
         (
-            terminal(
+            art(crosses=[(1190, 40, 1), (90, 470, 0)])
+            + terminal(
                 repo,
+                "local, offline",
                 [
                     ("$", site.QUICKSTART[0]),
                     ("", f"Initialized git-labnote in {repo}. Installed post-commit hook at .git/hooks/post-commit."),
@@ -269,32 +317,33 @@ def slides():
                     ("", "Wrote PROVENANCE.md and ro-crate-metadata.json"),
                 ],
             )
-            + '<div class="facts"><div><b>0</b><span>runtime dependencies</span></div><div><b>100%</b><span>offline, no API calls</span></div><div><b>1</b><span>opt-in post-commit hook</span></div></div>',
+            + '<div class="facts"><div><span class="lab">Runtime dependencies</span><b>0</b></div><div><span class="lab">Offline, no API calls</span><b>100%</b></div><div><span class="lab">Opt-in post-commit hook</span><b>1</b></div></div>',
             "Two commands. Zero dependencies, 100% offline. The raw transcript stays on your machine.",
         ),
         (
             f"""<div class="cols" style="grid-template-columns:minmax(0,1fr) 44px minmax(0,1fr);gap:16px;font-size:17px">
-<div class="sheet"><div class="sheet-head"><span><span class="sq crimson"></span><b>Raw transcript</b></span><span>local only</span></div>{turns_html(d, False)}</div>
+<div class="panel"><div class="panel-head"><span><span class="sq exposed"></span><b>Raw transcript</b></span><span>local only</span></div>{turns_html(d, False)}</div>
 {ARROW}
-<div class="sheet"><div class="sheet-head"><span><span class="sq green"></span><b>After the local redactor</b></span><span>safe to commit</span></div>{turns_html(d, True)}</div>
+<div class="panel"><div class="panel-head"><span><span class="sq clear"></span><b>After the local redactor</b></span><span>safe to commit</span></div>{turns_html(d, True)}</div>
 </div>
-<div class="audit">{cells}</div>""",
+<div class="tally">{cells}</div>""",
             f"A deterministic local redactor blacks out all {total} before anything is written to disk.",
         ),
         (
-            f"""<div class="sheet prov">
+            art(crosses=[(1226, 30, 1)])
+            + f"""<div class="sheet prov" style="position:relative">
+<div class="prov-hdr"><b>PROVENANCE.md</b><span>{site.esc(", ".join(r["agents"]))} · {site.esc(", ".join(r["models"]))} · {len(r["files_changed"])} files changed</span></div>
 <h2><span class="sha">{site.esc(r["commit_sha"])}</span>{site.esc(r["commit_subject"])}</h2>
-<p class="meta">PROVENANCE.md · {site.esc(", ".join(r["agents"]))} · {site.esc(", ".join(r["models"]))} · {len(r["files_changed"])} files changed</p>
 <div class="cols">
-<div><div class="label">Intent</div><p>{site.bars(r["intent_summary"])}</p><div class="label">Key decisions</div>{items(r["key_decisions"][-1:])}{more(r["key_decisions"], 1)}</div>
-<div><div class="label">Alternatives rejected</div>{items(r["alternatives_rejected"][:2])}{more(r["alternatives_rejected"], 2)}
+<div><p class="legend">Intent</p><p>{site.bars(r["intent_summary"])}</p><p class="legend">Key decisions</p>{items(r["key_decisions"][-1:])}{more(r["key_decisions"], 1)}</div>
+<div><p class="legend">Alternatives rejected</p>{items(r["alternatives_rejected"][:2])}{more(r["alternatives_rejected"], 2)}
 <div class="tick"><span class="box"></span>Human verified scientific logic and outputs</div></div>
 </div></div>""",
             "Each AI-assisted commit gets a notebook entry, with a sign-off box only a person can tick.",
         ),
         (
             f"""<div class="cols" style="grid-template-columns:minmax(0,1.32fr) minmax(0,1fr)">
-<div class="sheet"><div class="sheet-head"><b>ro-crate-metadata.json</b><span>RO-Crate 1.1 JSON-LD</span></div><div class="json">{action_json(action)}</div></div>
+<div class="panel"><div class="panel-head"><b>ro-crate-metadata.json</b><span>RO-Crate 1.1 JSON-LD</span></div><div class="json">{action_json(action)}</div></div>
 <div class="graph">
 <div class="node main"><b>CreateAction</b><span>{site.esc(action["name"])}</span></div>
 <div class="link">instrument</div>
@@ -307,8 +356,10 @@ def slides():
             "The same record exports as RO-Crate 1.1 JSON-LD, ready to archive on Zenodo.",
         ),
         (
-            terminal(
+            art(crosses=[(1190, 40, 1), (90, 470, 0)])
+            + terminal(
                 "CI leak gate",
+                "labnote verify",
                 [
                     ("$", site.QUICKSTART[2]),
                     ("", clean),
@@ -323,15 +374,15 @@ def slides():
         ),
         (
             f"""<div class="cols" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start">
-<div class="sheet"><div class="sheet-head"><b>$ labnote disclosure</b><span>methods paragraph</span></div><div class="disc">{site.esc(para)}</div></div>
-<div class="side"><div class="sheet"><div class="sheet-head"><b>CITATION.cff</b><span>snippet</span></div><div class="cff">{site.esc(cff)}</div></div>{checklist}</div>
+<div class="sheet"><div class="prov-hdr" style="margin:0 30px;padding-top:18px"><b>$ labnote disclosure</b><span>methods paragraph</span></div><div class="disc">{site.esc(para)}</div></div>
+<div class="side"><div class="panel"><div class="panel-head"><b>CITATION.cff</b><span>snippet</span></div><div class="cff">{site.esc(cff)}</div></div>{checklist}</div>
 </div>""",
             "One command prints the AI disclosure paragraph a journal asks for.",
         ),
         (
-            f"""<div class="margin"></div><div class="end">
-<div class="wm">{site.MARK}git-labnote</div>
-<p class="line">Keep the lab notebook.</p>
+            art(site.figure_svg(1010, 250, 40, t=15.4, disc=(1136, 144, 112)), [(560, 50, 0), (760, 96, 1), (1236, 440, 0)])
+            + f"""<div class="end">
+<h1 class="big"><span>Keep the</span><span class="out">lab notebook.</span></h1>
 <dl><dt>Open</dt><dd>Apache 2.0 · CC BY 4.0 · CC0</dd><dt>Today (v0.1)</dt><dd>Claude Code · Codex CLI · Cursor / JSON / Markdown</dd><dt>Next (v0.2)</dt><dd>GitHub Copilot · Gemini CLI</dd></dl>
 </div>""",
             "git-labnote: open source, local-first provenance for AI-assisted research code.",
@@ -340,18 +391,85 @@ def slides():
 
 
 def page(n, total, chapter, body, caption):
-    progress = "".join(f'<i class="{"on" if i < n else ""}"></i>' for i in range(total))
+    progress = "".join(f'<i class="{"on" if i == n - 1 else "done" if i < n else ""}"></i>' for i in range(total))
+    dark = n in DARK
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=1280">
 <title>git-labnote walkthrough {n:02d} / {total:02d}</title>
 {site.FONTS}
 <style>{site.TOKENS}{CSS}</style></head>
-<body><main class="slide">
-<header class="topbar"><div class="wordmark">{site.MARK}git-labnote</div><div class="where"><span class="chapter">{site.esc(chapter)}</span><span><b>{n:02d}</b> / {total:02d}</span></div></header>
+<body><main class="slide{" dark" if dark else ""}">
+<header class="topbar"><div class="wordmark">{site.mark(24, site.WELL_INK if dark else site.INK)}<span>GIT-LABNOTE</span></div><div class="where"><span class="chapter">{site.esc(chapter)}</span><span><b>{n:02d}</b> / {total:02d}</span></div></header>
 <div class="content">{body}</div>
 <footer class="caption"><div class="progress">{progress}</div><p>{site.esc(caption)}</p></footer>
 </main></body></html>
 """
+
+
+# Reports, per slide, how far the content runs past its frame and how far anything runs past the slide.
+FIT_JS = """<script>document.fonts.ready.then(function () {
+  var slide = document.querySelector('.slide'), content = document.querySelector('.content');
+  var box = content.getBoundingClientRect(), over = 0;
+  content.querySelectorAll('*:not(svg.art):not(svg.art *)').forEach(function (node) {
+    var r = node.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    over = Math.max(over, r.bottom - box.bottom, box.top - r.top, r.right - box.right, box.left - r.left);
+  });
+  var cap = document.querySelector('.caption'), text = cap.querySelector('p').getBoundingClientRect(), bar = cap.getBoundingClientRect();
+  over = Math.max(over, text.bottom - bar.bottom, text.right - bar.right);
+  slide.setAttribute('data-over', over.toFixed(1));
+  slide.setAttribute('data-scroll', Math.max(document.documentElement.scrollWidth - 1280, document.documentElement.scrollHeight - 720));
+});</script>"""
+
+
+def chrome(*args):
+    return subprocess.run(
+        [site.CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1", "--window-size=1280,720", "--virtual-time-budget=9000", *args],
+        check=True, capture_output=True, text=True,
+    ).stdout
+
+
+def check_fit(paths):
+    """Stop the build if a slide's content does not sit inside its 1280x720 frame."""
+    for path in paths:
+        probe = path.with_suffix(".probe.html")
+        probe.write_text(path.read_text().replace("</body>", FIT_JS + "</body>"))
+        try:
+            dom = chrome("--dump-dom", probe.as_uri())
+        finally:
+            probe.unlink()
+        over, scroll = re.search(r'data-over="(-?[\d.]+)"', dom), re.search(r'data-scroll="(-?[\d.]+)"', dom)
+        if not over or not scroll:
+            sys.exit(f"{path.name}: the fit check did not run")
+        if float(over.group(1)) > 1 or float(scroll.group(1)) > 0:
+            sys.exit(f"{path.name}: content runs {over.group(1)}px past its frame (page overflow {scroll.group(1)}px)")
+    print(f"all {len(paths)} slides fit inside 1280x720")
+
+
+def render_video(paths):
+    """Screenshot each slide and cut dist/demo.mp4 (crossfaded, silent) and dist/demo-poster.png."""
+    frames = []
+    for path in paths:
+        frame = path.with_suffix(".png")
+        chrome(f"--screenshot={frame}", path.as_uri())
+        frames.append(frame)
+    inputs, chain, at, last = [], [], 0.0, "0:v"
+    for i, (frame, seconds) in enumerate(zip(frames, SECONDS)):
+        hold = seconds + (FADE if i < len(frames) - 1 else 0)
+        inputs += ["-loop", "1", "-t", f"{hold}", "-i", str(frame)]
+        if i:
+            at += SECONDS[i - 1]
+            chain.append(f"[{last}][{i}:v]xfade=transition=fade:duration={FADE}:offset={at:.2f}[v{i}]")
+            last = f"v{i}"
+    site.DIST.mkdir(exist_ok=True)
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(chain), "-map", f"[{last}]",
+         "-r", "30", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", "-movflags", "+faststart", "-t", f"{sum(SECONDS)}",
+         str(site.DIST / "demo.mp4")],
+        check=True,
+    )
+    shutil.copyfile(frames[0], site.DIST / "demo-poster.png")
+    print(f"wrote {site.DIST / 'demo.mp4'} ({sum(SECONDS):.0f}s) and {site.DIST / 'demo-poster.png'}")
 
 
 def main():
@@ -359,12 +477,18 @@ def main():
     if len(built) != len(site.CHAPTERS):
         sys.exit(f"{len(built)} slides but {len(site.CHAPTERS)} chapter names in build.py")
     OUT.mkdir(exist_ok=True)
+    paths = []
     for n, ((body, caption), chapter) in enumerate(zip(built, site.CHAPTERS), 1):
-        text = page(n, len(built), chapter, body, caption)
-        if chr(0x2014) in text:
-            sys.exit(f"slide {n} contains an em dash")
-        (OUT / f"slide_{n:02d}.html").write_text(text)
+        path = OUT / f"slide_{n:02d}.html"
+        path.write_text(site.guard(page(n, len(built), chapter, body, caption), path.name))
+        paths.append(path)
     print(f"wrote {len(built)} slides to {OUT}")
+    if not Path(site.CHROME).exists():
+        print("Chrome not found: the fit check and the video were skipped")
+        return
+    check_fit(paths)
+    if "--slides" not in sys.argv and shutil.which("ffmpeg"):
+        render_video(paths)
 
 
 if __name__ == "__main__":

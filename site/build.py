@@ -1,21 +1,31 @@
-"""Build the git-labnote showcase page.
+"""Build the git-labnote showcase site.
 
     python3 build.py
 
-Writes dist/index.html. Everything in the interactive demo is read at build
-time from ../examples: the three raw sample transcripts and the files
-git-labnote generated from them. Sensitive spans are found with the tool's own
-redaction patterns, and the build stops if the spans it marks disagree with the
-redaction audit the tool recorded, or if a committed file contains a leak.
+Writes dist/: index.html, styles.css, site.js, favicon.svg, og-template.html,
+robots.txt, sitemap.xml and _headers, then renders og.png, favicon-32.png and
+apple-touch-icon.png from them with headless Chrome. The stylesheet and the
+page script are kept as real files in src/ and stamped with the palette and
+the figure geometry from this file.
 
-build_pdf.py and build_video_frames.py import the loaders, the palette and the
-shared pieces of markup from this file so the three outputs cannot drift.
+Everything in the interactive artifact is read at build time from ../examples:
+the three raw sample transcripts and the files git-labnote generated from them.
+Sensitive spans are found with the tool's own redaction patterns, and the build
+stops if the spans it marks disagree with the redaction audit the tool
+recorded, or if a committed file contains a leak. The roadmap is parsed from
+the proposal Markdown and the README.
+
+build_pdf.py and build_video_frames.py import the loaders, the palette, the
+mark and the wireframe figure from this file so the three outputs cannot drift.
 """
 
 import html
 import json
+import math
 import re
+import subprocess
 import sys
+import tempfile
 import textwrap
 from pathlib import Path
 
@@ -25,6 +35,8 @@ EXAMPLES = REPO / "examples"
 DIST = SITE / "dist"
 POSTHOG = Path("/Users/keef/Space/analytics/posthog.html")
 PROPOSAL_MD = Path("/Users/keef/Space/research/funding-us-2026-12/applications/git-labnote-catalyst-proposal.md")
+CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+ORIGIN = "https://git-labnote.org"
 
 sys.path.insert(0, str(REPO))
 from labnote.adapters import load_session  # noqa: E402
@@ -57,38 +69,253 @@ CHAPTERS = [
     "Journal disclosure",
     "Open licences",
 ]
+TICKER = [
+    "0 B uploaded",
+    "Deterministic local redactor",
+    "RO-Crate 1.1 JSON-LD",
+    "CITATION.cff 1.2.0",
+    "FAIR4RS",
+    "JOSS checklist",
+    "Python stdlib only",
+    "Apache 2.0",
+]
+TITLE = "git-labnote: keep the lab notebook when AI writes the analysis code"
+DESCRIPTION = (
+    "A local-first CLI that turns AI coding sessions into a privacy-scrubbed lab notebook in your repository: "
+    "PROVENANCE.md, RO-Crate 1.1 metadata and a journal-ready AI disclosure."
+)
+OG_ALT = (
+    "git-labnote: AI session to lab notebook. A local-first CLI that turns AI coding sessions into a redacted "
+    "PROVENANCE.md entry and RO-Crate 1.1 metadata."
+)
+
+# Words that belong to other projects, and the em dash. No output of the three builders may contain them.
+# The proposal's own text is checked with CORE only, because it describes the author's other work in its own words.
+CORE = r"laika|datum|cubesat|shaker|tvac|athens|naics|—"
+FORBIDDEN = re.compile(CORE + r"|satellite", re.I)
+FORBIDDEN_CORE = re.compile(CORE, re.I)
+
+INK, PAPER, VERM, WELL, WELL_INK = "#111315", "#F3F4F1", "#E8371F", "#181715", "#ECE8DE"
 
 FONTS = (
-    '<link rel="preconnect" href="https://fonts.googleapis.com">'
-    '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
-    '<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700'
-    "&family=Libre+Franklin:wght@400;500;600;700&family=STIX+Two+Text:ital,wght@0,400;0,500;0,600;1,400;1,500"
-    '&display=swap" rel="stylesheet">'
+    '<link rel="preconnect" href="https://fonts.googleapis.com" />\n'
+    '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />\n'
+    '<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900'
+    "&family=Martian+Mono:wdth,wght@75..112.5,300..700"
+    '&family=Source+Serif+4:ital,opsz,wght@0,8..60,400..700;1,8..60,400..700&display=swap" rel="stylesheet" />'
 )
 
-TOKENS = """
-:root{--paper:#FAF8F3;--sheet:#FFFFFF;--ink:#16181D;--slate:#525866;--rule:#E4DDD0;--cobalt:#1D4ED8;--crimson:#B91C1C;--green:#15803D;
---serif:"STIX Two Text",Georgia,"Times New Roman",serif;--sans:"Libre Franklin",system-ui,-apple-system,"Segoe UI",sans-serif;
---mono:"Atkinson Hyperlegible Mono",ui-monospace,"SF Mono",Menlo,monospace}
-*,*::before,*::after{box-sizing:border-box}
-.leak{font-family:var(--mono);font-size:.92em;color:var(--crimson);background:rgba(185,28,28,.07);text-decoration:underline;
-text-decoration-thickness:2px;text-underline-offset:3px;padding:1px 2px;overflow-wrap:anywhere;-webkit-box-decoration-break:clone;box-decoration-break:clone}
-.leak.is-red,.bar{font-family:var(--mono);font-size:.86em;font-weight:600;letter-spacing:.02em;color:var(--paper);background:var(--ink);
-text-decoration:none;padding:2px 5px;white-space:nowrap}
-.jk{color:var(--cobalt)}.jk.kw{color:var(--ink);font-weight:600}.js{color:var(--ink)}.jp{color:var(--slate)}.jb{color:var(--slate);font-weight:600}
+# The palette. styles.css, the proposal PDF and the video slides all start from this block.
+TOKENS = """:root {
+  /* Enamel surface */
+  --paper: #F3F4F1;
+  --paper-2: #EAEBE6;
+  --paper-3: #DDDFD8;
+  --rule: #C6C9C2;
+  --rule-soft: #DCDED8;
+  --ink: #111315;
+  --ink-2: #3A3E42;
+  --muted: #62666A;
+
+  /* Brand accent: fills, discs, rules and index squares, never small text */
+  --verm: #E8371F;
+  --on-verm: #0A0B0C;
+  --amber: #F0B44C;
+
+  /* Inspection well */
+  --well: #181715;
+  --well-2: #211F1C;
+  --well-3: #302D29;
+  --well-hover: #3D3A35;
+  --well-rule: #3B3833;
+  --well-ink: #ECE8DE;
+  --well-muted: #A9A397;
+
+  /* Run data: structure cobalt, exposure vermilion, live values amber */
+  --pre: #2B62E3;
+  --post: #C8341F;
+  --pre-lit: #8DB4FF;
+  --post-lit: #FF917E;
+  --std-lit: #F0B44C;
+
+  /* Verdicts */
+  --pass: #2C7A4B;
+  --fail: #BF2F1D;
+  --pass-lit: #84CDA0;
+
+  --font-ui: "Archivo", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-report: "Source Serif 4", Georgia, "Times New Roman", serif;
+}
 """
-
-MARK = (
-    '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">'
-    '<rect x="1.5" y="1.5" width="19" height="19" fill="#FFFFFF" stroke="#16181D" stroke-width="1.5"/>'
-    '<path d="M7 1.5v19" stroke="#B91C1C" stroke-width="1.2"/>'
-    '<rect x="10" y="6" width="8" height="3.4" fill="#16181D"/>'
-    '<path d="M10 13.2h6.5M10 16.4h4" stroke="#1D4ED8" stroke-width="1.5"/></svg>'
-)
 
 
 def esc(text):
     return html.escape(str(text), quote=True)
+
+
+def guard(text, where, pattern=FORBIDDEN):
+    """Stop the build if generated output names another project or uses an em dash."""
+    hit = pattern.search(text)
+    if hit:
+        sys.exit(f"{where}: forbidden term {hit.group(0)!r} near {text[max(0, hit.start() - 40):hit.end() + 40]!r}")
+    return text
+
+
+# ---------------------------------------------------------------- mark and figure
+
+
+def mark(size=26, ink="currentColor", verm=VERM):
+    """The git-labnote mark: a notebook page frame, its top corner taken by a flat disc."""
+    return (
+        f'<svg width="{size}" height="{size}" viewBox="0 0 26 26" fill="none" aria-hidden="true">'
+        f'<path d="M12.6 4.7H4.7V21.3H21.3V13.4" stroke="{ink}" stroke-width="3.4" />'
+        f'<path d="M9.4 13H13.4M9.4 16.8H16.8" stroke="{ink}" stroke-width="1.7" />'
+        f'<circle cx="19.3" cy="6.7" r="4.4" fill="{verm}" /></svg>'
+    )
+
+
+FAVICON = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" fill="{INK}"/>
+  <path d="M15.4 7.2H7.2V24.8H24.8V16.6" fill="none" stroke="{PAPER}" stroke-width="3.6"/>
+  <circle cx="22.6" cy="9.4" r="4.7" fill="{VERM}"/>
+</svg>
+"""
+
+
+def prism():
+    """The hero figure: a record cube nested in a repository cube, threaded on a commit line.
+
+    P holds the points, B the structure (drawn heavier), E the detail and N the
+    commit nodes as (point, filled). site.js rotates the same data on a canvas.
+    """
+    P, B, E, N = [], [], [], []
+
+    def p(x, y, z):
+        P.append([round(x, 3), round(y, 3), round(z, 3)])
+        return len(P) - 1
+
+    def cube(h, into):
+        q = [p(sx * h, sy * h, sz * h) for sy in (-1, 1) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        for i in range(4):
+            into.append([q[i], q[(i + 1) % 4]])
+            into.append([q[4 + i], q[4 + (i + 1) % 4]])
+            into.append([q[i], q[4 + i]])
+        return q
+
+    outer, inner = cube(1.7, B), cube(0.82, B)
+    for i in range(8):
+        E.append([outer[i], inner[i]])
+    # the outer posts stand proud of both end plates
+    for i in range(4):
+        b, t = P[outer[i]], P[outer[4 + i]]
+        B.append([outer[i], p(b[0], b[1] - 0.2, b[2])])
+        B.append([outer[4 + i], p(t[0], t[1] + 0.2, t[2])])
+    # ruled notebook lines on the front and back faces of the record
+    for z in (0.82, -0.82):
+        for y, x1 in ((0.42, 0.56), (0.14, 0.56), (-0.14, 0.56), (-0.42, 0.12)):
+            E.append([p(-0.56, y, z), p(x1, y, z)])
+    # commit line through the record: parent, this commit, child
+    B.append([p(0, -3.05, 0), p(0, 3.05, 0)])
+    N.extend([[p(0, -2.6, 0), 0], [p(0, 0, 0), 1], [p(0, 2.6, 0), 0]])
+    return {"P": P, "B": B, "E": E, "N": N}
+
+
+PRISM = prism()
+
+
+def rot(v, ry, rx, rz):
+    x, y, z = v
+    c, s = math.cos(ry), math.sin(ry)
+    x1, z1 = x * c + z * s, -x * s + z * c
+    c, s = math.cos(rx), math.sin(rx)
+    y2, z2 = y * c - z1 * s, y * s + z1 * c
+    c, s = math.cos(rz), math.sin(rz)
+    return x1 * c - y2 * s, x1 * s + y2 * c, z2
+
+
+def _n(value):
+    return f"{value:.1f}"
+
+
+def _track(cx, cy, u, r, rx, rz, spin):
+    d = []
+    for rr in (r, r * 1.05):
+        for i in range(121):
+            a = i / 120 * math.tau
+            v = rot((math.cos(a) * rr, 0, math.sin(a) * rr), 0, rx, rz)
+            d.append(f'{"L" if i else "M"}{_n(cx + v[0] * u)} {_n(cy + v[1] * u)}')
+    for i in range(72):
+        a = i / 72 * math.tau + spin
+        v = rot((math.cos(a) * r, 0, math.sin(a) * r), 0, rx, rz)
+        w = rot((math.cos(a) * r * 1.05, 0, math.sin(a) * r * 1.05), 0, rx, rz)
+        d.append(f"M{_n(cx + v[0] * u)} {_n(cy + v[1] * u)}L{_n(cx + w[0] * u)} {_n(cy + w[1] * u)}")
+    return "".join(d)
+
+
+def figure_svg(cx, cy, u, t=14.0, ink=INK, verm=VERM, ground=PAPER, disc=None, weight=1.0):
+    """One still of the hero figure as SVG: disc, two telemetry rings, marker and the prism."""
+    out = []
+    if disc:
+        out.append(f'<circle cx="{_n(disc[0])}" cy="{_n(disc[1])}" r="{_n(disc[2])}" fill="{verm}" />')
+    out.append(f'<path d="{_track(cx, cy, u, 3.55, 1.22, -0.34, t * 0.11)}" fill="none" stroke="{verm}" stroke-width="{weight}" />')
+    out.append(f'<path d="{_track(cx, cy, u, 4.15, 1.05, 0.42, -t * 0.08)}" fill="none" stroke="{ink}" stroke-width="{weight}" />')
+    m = rot((math.cos(t * 0.32) * 4.25, 0, math.sin(t * 0.32) * 4.25), 0, 1.05, 0.42)
+    out.append(f'<circle cx="{_n(cx + m[0] * u)}" cy="{_n(cy + m[1] * u)}" r="{_n(max(3.5, u * 0.13))}" fill="{ink}" />')
+    pts = []
+    for v in PRISM["P"]:
+        q = rot(v, t * 0.2, 0.36, 0.27)
+        k = 1 + q[2] * 0.03
+        pts.append((cx + q[0] * u * k, cy - q[1] * u * k))
+    for edges, width in ((PRISM["E"], weight), (PRISM["B"], weight * 1.7)):
+        d = "".join(f"M{_n(pts[a][0])} {_n(pts[a][1])}L{_n(pts[b][0])} {_n(pts[b][1])}" for a, b in edges)
+        out.append(f'<path d="{d}" fill="none" stroke="{ink}" stroke-width="{width:.2f}" stroke-linecap="round" stroke-linejoin="round" />')
+    for index, filled in PRISM["N"]:
+        x, y = pts[index]
+        out.append(
+            f'<circle cx="{_n(x)}" cy="{_n(y)}" r="{_n(u * 0.2)}" fill="{ink if filled else ground}" stroke="{ink}" stroke-width="{weight * 1.7:.2f}" />'
+        )
+    return "".join(out)
+
+
+def mesh_svg(width, height, t=14.0, horizon=0.43, rows=22, rgb="17,19,21", alpha=0.27, coarse=3.0):
+    """A still of the hero's perspective ground mesh, coarser than the live canvas."""
+
+    def ground(x, z):
+        return (
+            0.62 * math.sin(x * 0.21 + t * 0.34) * math.cos(z * 0.16 - t * 0.26)
+            + 0.4 * math.sin(x * 0.09 - z * 0.11 + t * 0.17)
+            + 0.95 * math.sin(z * 0.07 + 1.3 + t * 0.05) * math.cos(x * 0.045)
+        )
+
+    cam = 3.0
+    f = max(width, 900) * 0.9
+    hz = height * horizon
+    zn = f * cam / ((height - hz) * 1.2)
+    zr = 11 ** (1 / rows)
+    dx = 0.1 * zn / 0.9 * coarse
+    half = math.ceil(((zn * 11 * (width / 2)) / f) / dx) + 2
+    out, prev, z = [], None, zn
+    for k in range(rows + 1):
+        u = k / rows
+        s = f / z
+        row = [(width / 2 + s * ((c - half + 0.5) * dx), hz + s * (cam - ground((c - half + 0.5) * dx, z))) for c in range(half * 2 + 1)]
+        a = alpha * (1 - u) ** 0.75 * (0.6 + 0.4 * min(1, u * 5))
+        if a > 0.004:
+            d = "M" + "L".join(f"{_n(x)} {_n(y)}" for x, y in row)
+            if prev:
+                for (px, py), (qx, qy) in zip(prev, row):
+                    if (px < -40 and qx < -40) or (px > width + 40 and qx > width + 40):
+                        continue
+                    d += f"M{_n(px)} {_n(py)}L{_n(qx)} {_n(qy)}"
+            out.append(f'<path d="{d}" fill="none" stroke="rgba({rgb},{a:.3f})" stroke-width="1" />')
+        prev = row
+        z *= zr
+    return "".join(out)
+
+
+def cross(x, y, r=4.5, color=INK, width=1.2):
+    return f'<path d="M{x - r} {y - r}l{2 * r} {2 * r}M{x + r} {y - r}l{-2 * r} {2 * r}" stroke="{color}" stroke-width="{width}" fill="none" />'
 
 
 # ---------------------------------------------------------------- redaction
@@ -160,8 +387,8 @@ def segments_html(segments, redacted=False):
 
 
 def bars(text):
-    """Escape committed text and draw each [REDACTED_X] marker as a redaction bar."""
-    return re.sub(r"\[REDACTED_[A-Z]+\]", lambda m: f'<span class="bar">{m.group(0)}</span>', esc(text))
+    """Escape committed text and draw each [REDACTED_X] marker as a solid redaction block."""
+    return re.sub(r"\[REDACTED_[A-Z]+\]", lambda m: f'<span class="rx">{m.group(0)}</span>', esc(text))
 
 
 def count_kinds(turns):
@@ -190,6 +417,7 @@ def load_demo(cfg):
     records = json.loads((out / ".labnote" / "records.json").read_text())
     crate_text = (out / "ro-crate-metadata.json").read_text()
     provenance = (out / "PROVENANCE.md").read_text()
+    settings = json.loads((out / ".labnote.json").read_text())
     record = records[-1]
     turns = [(t, mark_leaks(t.text, extra)) for t in session.turns if t.text.strip()]
 
@@ -213,7 +441,9 @@ def load_demo(cfg):
         "crate": json.loads(crate_text),
         "provenance": provenance,
         "disclosure": (out / "disclosure.txt").read_text(),
-        "repo_name": json.loads((out / ".labnote.json").read_text())["repo_name"],
+        "cff": (out / "CITATION.cff").read_text().strip(),
+        "repo_name": settings["repo_name"],
+        "version": settings["version"],
         "leaks_found": len(leaks),
     }
 
@@ -268,6 +498,7 @@ def proposal_blocks():
 
 LICENCE = r"(?:Apache 2\.0|CC BY 4\.0|CC0)(?: on \w+)?(?: with DOI)?"
 MONTH = r"\*\*([A-Z][a-z]+) (\d{4})\.\*\* (.+)"
+NUMBER_WORDS = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"]
 
 
 def proposal_list(pattern, what):
@@ -282,16 +513,34 @@ def proposal_list(pattern, what):
     sys.exit(f"the proposal has no {what}")
 
 
+def readme():
+    return (REPO / "README.md").read_text()
+
+
 def comparison():
-    rows = [
-        [c.strip() for c in line.strip().strip("|").split("|")]
-        for line in (REPO / "README.md").read_text().splitlines()
-        if line.startswith("|")
-    ]
-    return rows[0], rows[2:]
+    """The README's comparison table as {tool: {column: cell}}."""
+    rows = [[c.strip() for c in line.strip().strip("|").split("|")] for line in readme().splitlines() if line.startswith("|")]
+    head, body = rows[0], rows[2:]
+    return {row[0].strip("`"): dict(zip(head[1:], row[1:])) for row in body}
 
 
-# ---------------------------------------------------------------- JSON-LD
+def readme_artifacts():
+    """The three files the README says the tool writes, as (name, description)."""
+    found = re.findall(r"^- `(.+?)`: (.+)$", readme(), flags=re.M)
+    if len(found) < 3:
+        sys.exit("the README no longer lists the generated artifacts as '- `name`: description'")
+    return found
+
+
+def readme_runtime():
+    """The README's one-line statement of what the tool needs to run."""
+    line = re.search(r"^(Pure Python[^\n]+)$", readme(), flags=re.M)
+    if not line:
+        sys.exit("the README no longer states its runtime in a line starting 'Pure Python'")
+    return line.group(1).strip()
+
+
+# ---------------------------------------------------------------- JSON-LD view
 
 
 def json_lines(value, depth=0, key=None, last=True, parent=None):
@@ -333,10 +582,14 @@ def json_html(value):
 
 # ---------------------------------------------------------------- page parts
 
-ICON_DOWN = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 2v11M3.5 8.5 8 13l4.5-4.5"/></svg>'
-ICON_PLAY = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.2v11.6l9.4-5.8z" fill="currentColor"/></svg>'
-ICON_DOC = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3M6 8.5h4M6 11.5h4"/></svg>'
-ICON_BAR = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="5" width="14" height="6" fill="currentColor"/></svg>'
+
+def posthog_snippet():
+    """The shared PostHog snippet, minus comment lines that name another project."""
+    lines = [ln for ln in POSTHOG.read_text().splitlines() if not (ln.lstrip().startswith("//") and FORBIDDEN.search(ln))]
+    snippet = "\n".join(lines)
+    if "phc_" not in snippet:
+        sys.exit(f"{POSTHOG} has no PostHog project key")
+    return snippet
 
 
 def quickstart_html():
@@ -355,6 +608,10 @@ def turn_html(turn, segments, agent):
     return f'<div class="turn"><div class="who"><b>{esc(who)}</b>{time}</div><div class="say">{segments_html(segments)}</div></div>'
 
 
+def audit_text(record):
+    return ", ".join(f"{k}={record['redaction_counts'][k]}" for k in KINDS)
+
+
 def provenance_html(d):
     r, md = d["record"], d["provenance"].splitlines()
     title = md[0].lstrip("# ").strip()
@@ -366,17 +623,17 @@ def provenance_html(d):
             value = re.sub(r"^(\d+)( / \d+)$", r'<span data-live="count">\1</span>\2', esc(cells[1]))
             metrics.append(f"<div><dt>{esc(cells[0])}</dt><dd>{value}</dd></div>")
     files = ", ".join(f"<code>{esc(f)}</code>" for f in r["files_changed"]) or "none detected"
-    audit = ", ".join(f"{k}={r['redaction_counts'][k]}" for k in KINDS)
 
     def items(values):
         return "<ul>" + "".join(f"<li>{bars(v)}</li>" for v in values) + "</ul>"
 
     checked = " checked" if r["human_verified"] else ""
-    return f"""<div class="prov">
-<h4 class="prov-title">{esc(title)}</h4>
-<p class="prov-note">{inline_md(note)}</p>
+    return f"""<article class="sheet">
+<header class="rpt-hdr"><strong>PROVENANCE.md</strong><span class="mono">{esc(d["repo_name"])} · git-labnote v{esc(d["version"])}</span></header>
+<h4>{esc(title)}</h4>
+<p class="rpt-note">{inline_md(note)}</p>
 <dl class="metrics">{"".join(metrics)}</dl>
-<h5 class="entry-head"><span class="sha">{esc(r["commit_sha"])}</span>{esc(r["commit_subject"])}</h5>
+<h5 class="entry-head"><span class="sha mono">{esc(r["commit_sha"])}</span>{esc(r["commit_subject"])}</h5>
 <dl class="rows">
 <dt>Recorded</dt><dd><code>{esc(r["recorded_at"])}</code></dd>
 <dt>Agents</dt><dd>{esc(", ".join(r["agents"]))}</dd>
@@ -385,593 +642,658 @@ def provenance_html(d):
 <dt>Intent</dt><dd>{bars(r["intent_summary"])}</dd>
 <dt>Key decisions</dt><dd>{items(r["key_decisions"])}</dd>
 <dt>Alternatives rejected</dt><dd>{items(r["alternatives_rejected"])}</dd>
-<dt>Redaction audit</dt><dd><code>{esc(audit)}</code></dd>
 </dl>
-<label class="signoff"><input type="checkbox"{checked}><span><strong>Human verified scientific logic and outputs</strong>
-<small>The one line the tool never fills in. Tick it and the archive metadata and the journal disclosure change with it.</small></span></label>
-<div class="wired">
-<button type="button" class="wire" data-goto="crate"><span class="wire-file">ro-crate-metadata.json</span><span class="wire-val">actionStatus: <b data-live="status">PotentialActionStatus</b>, humanVerified: <b data-live="verified">false</b></span></button>
-<button type="button" class="wire" data-goto="disc"><span class="wire-file">Journal Disclosure</span><span class="wire-val">marked <b data-live="count">0</b> of {len(d["records"])} recorded entries as verified</span></button>
-</div>
-</div>"""
-
-
-def crate_html(d):
-    graph = d["crate"]["@graph"]
-    return f"""<div class="crate-bar"><span><b>RO-Crate 1.1</b> JSON-LD</span><span>{len(graph)} graph entities</span>
-<span>actionStatus: <b data-live="status">PotentialActionStatus</b></span><span>humanVerified: <b data-live="verified">false</b></span></div>
-<div class="json" tabindex="0" aria-label="ro-crate-metadata.json">{json_html(d["crate"])}</div>"""
+<label class="signoff"><input type="checkbox"{checked} /><span><strong>Human verified scientific logic and outputs</strong>
+<small>The one line the tool never fills in. Tick it and the RO-Crate record and the journal disclosure change with it.</small></span></label>
+<footer class="rpt-ftr"><span class="mono">Redaction audit: {esc(audit_text(r))}</span><span class="ok">{d["leaks_found"]} leaks in committed files</span></footer>
+</article>"""
 
 
 def disclosure_html(d):
     k = d["key"]
-    para, checks, cff = split_disclosure(d["disclosure"])
+    para, checks, _ = split_disclosure(d["disclosure"])
     para_html, n = re.subn(r"(marked )(\d+)( of \d+)", r'\1<b data-live="count">\2</b>\3', esc(para))
     if n != 1:
         sys.exit(f"{d['out']}: disclosure.txt has no 'marked X of N' sentence")
+    cff_html = re.sub(r"(recorded on )(\d+)( of \d+)", r'\1<b data-live="count">\2</b>\3', esc(d["cff"]))
     checklist = ""
     if checks:
         rows = []
         for line in checks[1]:
-            mark, text = line[:3], esc(line[3:].strip())
+            done, text = line.startswith("[x]"), esc(line[3:].strip())
             text, live = re.subn(r"\((\d+)(/\d+ entries signed off\))", r'(<b data-live="count">\1</b>\2', text)
-            rows.append(f'<div class="ck"><span class="cb"{" data-live=box" if live else ""}>{esc(mark)} </span><span>{text}</span></div>')
-        checklist = f"""<hr>
-<div class="disc-head"><span class="label">{esc(checks[0])}</span><button type="button" class="copy" data-copy-from="{k}-checks">Copy</button></div>
-<div class="checks" id="{k}-checks">{chr(10).join(rows)}</div>"""
+            rows.append(
+                f'<li class="ck{" is-on" if done else ""}"{" data-live-box" if live else ""}>'
+                f'<i class="ck-box" aria-hidden="true"></i><span class="ck-state">{"Done" if done else "Open"}: </span><span>{text}</span></li>'
+            )
+        checklist = f'<p class="legend disc-label">{esc(checks[0])}</p>\n<ul class="checks mono">{"".join(rows)}</ul>'
     return f"""<div class="disc">
-<div class="disc-head"><span class="label">Manuscript methods paragraph</span><button type="button" class="copy" data-copy-from="{k}-para">Copy</button></div>
-<p id="{k}-para">{para_html}</p>
+<div class="disc-head"><p class="legend">Manuscript methods paragraph</p><button type="button" class="key" data-copy-from="{k}-para">Copy</button></div>
+<p class="disc-para" id="{k}-para">{para_html}</p>
 {checklist}
-<hr>
-<div class="disc-head"><span class="label">CITATION.cff</span><button type="button" class="copy" data-copy-from="{k}-cff">Copy</button></div>
-<pre id="{k}-cff">{esc(cff)}</pre>
+<div class="disc-head"><p class="legend">CITATION.cff</p><button type="button" class="key" data-copy-from="{k}-cff">Copy</button></div>
+<pre class="cff mono" id="{k}-cff" tabindex="0">{cff_html}</pre>
 </div>"""
 
 
 def demo_html(d, first):
-    k = d["key"]
+    k, r = d["key"], d["record"]
     turns = "".join(turn_html(t, segs, d["agent"]) for t, segs in d["turns"])
-    cells = "".join(f'<div><b data-count="{kind}">0</b><span>{kind}</span></div>' for kind in KINDS)
-    models = ", ".join(d["record"]["models"])
-    hidden = "" if first else " hidden"
-    tabs = [("prov", "PROVENANCE.md", provenance_html(d)), ("crate", "ro-crate-metadata.json", crate_html(d)), ("disc", "Journal Disclosure", disclosure_html(d))]
-    tab_buttons = "".join(
-        f'<button type="button" role="tab" id="{k}-tab-{name}" data-tab="{name}" aria-controls="{k}-{name}" aria-selected="{str(i == 0).lower()}">{label}</button>'
-        for i, (name, label, _) in enumerate(tabs)
-    )
-    panels = "".join(
-        f'<div class="panel" role="tabpanel" id="{k}-{name}" data-panel="{name}" aria-labelledby="{k}-tab-{name}"{"" if i == 0 else " hidden"}>{body}</div>'
-        for i, (name, _, body) in enumerate(tabs)
-    )
-    return f"""<div class="demo" id="demo-{k}" role="tabpanel" aria-labelledby="field-{k}" data-others="{sum(r["human_verified"] for r in d["records"][:-1])}" data-total="{len(d["records"])}"{hidden}>
-<div class="demo-grid">
-<div class="col">
-<h3 class="col-head"><span class="sq sq-crimson"></span>Local session transcript <span>(never leaves machine)</span></h3>
-<div class="redactor">
-<div class="redactor-row"><button type="button" class="btn btn-ink toggle" aria-pressed="false">{ICON_BAR}<span>Apply local redactor</span></button>
-<span class="status" aria-live="polite">{d["total"]} sensitive items exposed</span></div>
-<div class="audit" aria-label="Redaction audit counts">{cells}</div>
+    cells = "".join(f'<div><b data-count="{kind}">0</b><span class="legend">{kind}</span></div>' for kind in KINDS)
+    models = ", ".join(r["models"])
+    graph = d["crate"]["@graph"]
+    meta = [
+        ("Session file", d["session"]),
+        ("Agent and model", f'{d["agent"]} · {models}'),
+        ("Commit", f'{r["commit_sha"]} · {r["commit_subject"]}'),
+    ]
+    return f"""<div class="demo" id="demo-{k}" data-demo="{k}" data-file="{esc(d["session"])}" data-meta="{esc(json.dumps(meta))}" data-others="{sum(x["human_verified"] for x in d["records"][:-1])}" data-total="{len(d["records"])}"{"" if first else " hidden"}>
+<div class="bench">
+<div class="bench-col">
+<section class="cell cell-raw" aria-label="Local session transcript">
+<header class="cell-head">
+<div><h3 class="cell-title">Local session transcript</h3><p class="cell-sub mono">{esc(d["session"])} · {len(d["turns"])} turns · 0 B uploaded</p></div>
+<button type="button" class="btn btn-paper toggle" aria-pressed="false"><span>Apply local redactor</span></button>
+</header>
+<div class="tally" aria-label="Redaction audit counts">{cells}</div>
+<div class="transcript">{turns}</div>
+</section>
+<section class="cell cell-crate" aria-label="RO-Crate metadata">
+<header class="cell-head">
+<div><h3 class="cell-title">ro-crate-metadata.json</h3><p class="cell-sub mono">RO-Crate 1.1 JSON-LD · {len(graph)} graph entities</p></div>
+</header>
+<p class="readout mono"><span>actionStatus <b data-live="status">PotentialActionStatus</b></span><span>humanVerified <b data-live="verified">false</b></span></p>
+<div class="json mono" tabindex="0" aria-label="ro-crate-metadata.json">{json_html(d["crate"])}</div>
+</section>
 </div>
-<div class="transcript">
-<div class="filebar"><code>{esc(d["session"])}</code><span>{len(d["turns"])} turns, {esc(models)}</span></div>
-{turns}
-</div>
-</div>
-<div class="col">
-<h3 class="col-head"><span class="sq sq-green"></span>Committed to repository <span>({d["leaks_found"]} leaks verified)</span></h3>
-<div class="tabs" role="tablist" aria-label="Committed files">{tab_buttons}</div>
-{panels}
+<div class="bench-col">
+<section class="cell cell-prov" aria-label="Committed PROVENANCE.md">
+<header class="cell-head">
+<div><h3 class="cell-title">Committed to the repository</h3><p class="cell-sub mono">PROVENANCE.md · {len(d["records"])} recorded {"entry" if len(d["records"]) == 1 else "entries"} · {d["total"]} items redacted locally</p></div>
+</header>
+{provenance_html(d)}
+</section>
+<section class="cell cell-disc" aria-label="Journal disclosure">
+<header class="cell-head">
+<div><h3 class="cell-title">Journal disclosure</h3><p class="cell-sub mono">labnote disclosure · labnote cff --write</p></div>
+</header>
+{disclosure_html(d)}
+</section>
 </div>
 </div>
 </div>"""
 
 
-def compare_html():
-    head, body = comparison()
-    tools = [row[0] for row in body]
-    us = len(tools) - 1
-    th = "".join(f'<th scope="col" class="{"us" if i == us else ""}">{inline_md(t)}</th>' for i, t in enumerate(tools))
-    rows = []
-    for col, attr in enumerate(head[1:], 1):
-        cells = "".join(
-            f'<td class="{"us" if i == us else ""}" data-tool="{esc(row[0].strip("`"))}">{inline_md(row[col])}</td>'
-            for i, row in enumerate(body)
+def strip_html():
+    """The three tools from the README table: what each one leaves in the repository."""
+    table = comparison()
+    cells = [
+        ("git-ai", "Line blame only", False),
+        ("SpecStory", "Raw chat dump", False),
+        ("git-labnote", "Redacted decision log + RO-Crate", True),
+    ]
+    out = []
+    for tool, value, ours in cells:
+        if tool not in table:
+            sys.exit(f"the README comparison table no longer has a row for {tool}")
+        row = table[tool]
+        sub = f'{row["What it captures"]}. Raw transcript exposure: {row["Raw transcript exposure"][0].lower()}{row["Raw transcript exposure"][1:]}.'
+        out.append(
+            f'<div class="strip-cell{" is-ours" if ours else ""}"><dt class="lab">{esc(tool)}</dt>'
+            f'<dd class="strip-val">{esc(value)}</dd><dd class="strip-sub">{inline_md(sub)}</dd></div>'
         )
-        rows.append(f'<tr><th scope="row">{esc(attr)}</th>{cells}</tr>')
-    return f'<table class="cmp"><thead><tr><th scope="col"><span class="vh">Compared on</span></th>{th}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
-
-
-NUMBER_WORDS = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"]
+    return f'<dl class="strip">{"".join(out)}</dl>'
 
 
 def roadmap():
-    """(headline, period, html) for the roadmap section, from the proposal's schedule and deliverables."""
+    """(months, deliverables, period) from the proposal's schedule and its list of licensed deliverables."""
     schedule = [re.match(MONTH, item).groups() for item in proposal_list(MONTH, "dated schedule")]
     deliverables = proposal_list(LICENCE, "list of licensed deliverables")
+    period = f"{schedule[0][0]} to {schedule[-1][0]} {schedule[-1][1]}"
+    return schedule, deliverables, period
+
+
+def roadmap_html(schedule, deliverables):
     months = "".join(
-        f'<li><div class="mo">{month} <span>{year}</span></div><p>{inline_md(text)}</p></li>' for month, year, text in schedule
+        f'<li class="obj"><span class="obj-n mono">{n:02d}</span><div class="obj-body"><h4 class="obj-h">{month} {year}</h4><p>{inline_md(text)}</p></div></li>'
+        for n, (month, year, text) in enumerate(schedule, 1)
     )
     cards = []
     for n, item in enumerate(deliverables, 1):
         licence = re.search(LICENCE, item).group(0)
-        cards.append(f'<article><div class="n">D{n}</div><div><div class="lic">{esc(licence)}</div><p>{inline_md(item)}</p></div></article>')
-    headline = f"{NUMBER_WORDS[len(schedule)]} months, {NUMBER_WORDS[len(deliverables)].lower()} open deliverables."
-    period = f"{schedule[0][0]} to {schedule[-1][0]} {schedule[-1][1]}"
-    return headline, period, f'<ol class="timeline" style="--n:{len(schedule)}">{months}</ol><div class="deliv">{"".join(cards)}</div>'
+        cards.append(
+            f'<li class="obj"><span class="obj-n mono">D{n}</span><div class="obj-body"><p class="lab obj-lic">{esc(licence)}</p><p>{inline_md(item)}</p></div></li>'
+        )
+    artifacts = "".join(f"<div><dt><code>{esc(name)}</code></dt><dd>{inline_md(text[0].upper() + text[1:])}</dd></div>" for name, text in readme_artifacts())
+    return f"""<div class="ledger">
+<div class="ledger-col"><h3 class="sub-h">Schedule</h3><ol class="objectives">{months}</ol></div>
+<div class="ledger-col"><h3 class="sub-h">What exists at the end</h3><ol class="objectives">{"".join(cards)}</ol></div>
+</div>
+<div class="rd">
+<p class="lab">Running today, v{esc(json.loads((EXAMPLES / DEMOS[0]["out"] / ".labnote.json").read_text())["version"])}</p>
+<h3 class="rd-h">{inline_md(readme_runtime())} Three files land in your repository.</h3>
+<dl class="ship-list">{artifacts}</dl>
+</div>"""
 
 
-CSS = """
-[hidden]{display:none!important}
-html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--paper);color:var(--ink);font:400 17px/1.6 var(--sans);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
-a{color:var(--cobalt);text-underline-offset:3px}
-code{font-family:var(--mono);font-size:.92em}
-:focus-visible{outline:2px solid var(--cobalt);outline-offset:3px}
-.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.wrap{max-width:1240px;margin:0 auto;padding:0 clamp(20px,4.5vw,56px)}
-.label{font:400 12px/1.3 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--slate)}
+# Blueprint diagrams for the three pipeline cells, on a 240 x 110 grid.
+FIG_CAPTURE = """<svg viewBox="0 0 240 110" fill="none">
+<g class="ln">
+<rect x="6.5" y="8.5" width="52" height="26" /><rect x="6.5" y="42.5" width="52" height="26" /><rect x="6.5" y="76.5" width="52" height="26" />
+<path d="M58.5 21.5H92.5V55.5H116M58.5 55.5H116M58.5 89.5H92.5V55.5" />
+<path d="M138.5 10V100" />
+<path d="M138.5 30.5H178M138.5 55.5H178M138.5 80.5H178" class="dash thin" />
+<circle cx="138.5" cy="30.5" r="6" class="node" /><circle cx="138.5" cy="80.5" r="6" class="node" />
+</g>
+<circle cx="138.5" cy="55.5" r="7.5" class="fill-ink" />
+<rect x="114" y="51.5" width="8" height="8" class="fill" />
+<g class="lbl">
+<text x="32.5" y="25">.jsonl</text><text x="32.5" y="59">.json</text><text x="32.5" y="93">.md</text>
+<text x="183" y="33.5" class="start">a41c0de</text><text x="183" y="58.5" class="start">post-commit</text><text x="183" y="83.5" class="start">9f02b17</text>
+</g>
+</svg>"""
 
-.top{display:flex;align-items:center;justify-content:space-between;padding:22px 0;border-bottom:1px solid var(--rule)}
-.wordmark{display:inline-flex;align-items:center;gap:10px;font:600 17px/1 var(--mono);color:var(--ink);text-decoration:none;letter-spacing:-.01em}
-.top nav{display:flex;gap:30px}
-.top nav a{font:500 14px/1 var(--sans);color:var(--slate);text-decoration:none;padding:6px 0;border-bottom:1px solid transparent}
-.top nav a:hover{color:var(--ink);border-bottom-color:var(--ink)}
+FIG_REDACT = """<svg viewBox="0 0 240 110" fill="none">
+<g class="ln">
+<rect x="6.5" y="8.5" width="96" height="94" /><rect x="137.5" y="8.5" width="96" height="94" />
+<path d="M16 24.5H92M16 38.5H44M72 38.5H92M16 52.5H92M16 66.5H30M62 66.5H92M16 80.5H92M16 94.5H58" class="thin" />
+<path d="M147 24.5H223M147 38.5H175M203 38.5H223M147 52.5H223M147 66.5H161M193 66.5H223M147 80.5H223M147 94.5H189" class="thin" />
+<path d="M102.5 55.5H128M122 49.5L128 55.5L122 61.5" />
+</g>
+<rect x="46" y="34" width="24" height="9" class="fill" /><rect x="32" y="62" width="28" height="9" class="fill" />
+<rect x="177" y="34" width="24" height="9" class="fill-ink" /><rect x="163" y="62" width="28" height="9" class="fill-ink" />
+<g class="lbl"><text x="54.5" y="6">RAW</text><text x="185.5" y="6">COMMITTED</text></g>
+</svg>"""
 
-.hero{padding:clamp(44px,7vw,96px) 0 clamp(48px,7vw,92px)}
-.hero-grid{display:grid;grid-template-columns:minmax(0,8fr) minmax(0,5fr);gap:clamp(32px,4.5vw,64px);align-items:end;margin-top:clamp(28px,3.4vw,44px)}
-.eyebrow{font:400 13px/1.5 var(--mono);color:var(--slate);margin:0 0 22px}
-h1{font:500 clamp(2.4rem,5.9vw,5rem)/1.04 var(--serif);letter-spacing:-.02em;margin:0}
-h1>span,h1>em{display:block}
-h1 em{font-weight:400}
-h1 .u{white-space:nowrap}
-h1 .u{text-decoration:underline;text-decoration-color:var(--cobalt);text-decoration-thickness:.055em;text-underline-offset:.14em}
-.sub{font-size:clamp(1.06rem,1.45vw,1.22rem);line-height:1.55;color:var(--slate);max-width:33em;margin:0}
-.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:34px}
-.btn{display:inline-flex;align-items:center;gap:10px;font:600 14.5px/1 var(--sans);padding:15px 17px;border:1px solid var(--ink);border-radius:2px;text-decoration:none;cursor:pointer;transition:transform .12s ease,background-color .12s ease}
-.btn:active{transform:translateY(1px)}
-.btn svg{flex:none}
-.btn-ink{background:var(--ink);color:var(--paper)}
-.btn-ink:hover{background:#2B2F39}
-.btn-cobalt{background:var(--cobalt);border-color:var(--cobalt);color:#fff}
-.btn-cobalt:hover{background:#1A43BC;border-color:#1A43BC}
-.btn-paper{background:var(--rule);color:var(--ink)}
-.btn-paper:hover{background:#D8CFBD}
+FIG_ARCHIVE = """<svg viewBox="0 0 240 110" fill="none">
+<g class="ln">
+<rect x="6.5" y="8.5" width="92" height="94" />
+<path d="M16 22.5H66M16 34.5H88M16 46.5H88M16 58.5H74M16 70.5H88" class="thin" />
+<rect x="16.5" y="82.5" width="10" height="10" /><path d="M32 87.5H80" class="thin" />
+<path d="M98.5 55.5H134" />
+<rect x="136.5" y="42.5" width="44" height="26" />
+<path d="M180.5 55.5H192.5V21.5H202M192.5 55.5V89.5H202" />
+<rect x="202.5" y="10.5" width="31" height="22" /><rect x="202.5" y="78.5" width="31" height="22" />
+</g>
+<rect x="130" y="51.5" width="8" height="8" class="fill" />
+<path d="M18.5 87.5L21 90L25 84.5" class="tick" />
+<g class="lbl"><text x="158.5" y="59">ACTION</text><text x="218" y="25">APP</text><text x="218" y="93">CODE</text><text x="52.5" y="6">PROVENANCE.md</text><text x="170" y="6">RO-CRATE 1.1</text></g>
+</svg>"""
 
-.qs{background:var(--sheet);border:1px solid var(--rule)}
-.qs-head{display:flex;align-items:center;justify-content:space-between;padding:9px 9px 9px 18px;border-bottom:1px solid var(--rule)}
-.copy{font:600 12.5px/1 var(--sans);background:var(--ink);color:var(--paper);border:1px solid var(--ink);border-radius:2px;padding:11px 14px;min-width:78px;cursor:pointer;transition:background-color .12s ease}
-.copy:hover{background:#2B2F39}
-.copy.done,.copy.done:hover{background:var(--green);border-color:var(--green);color:#fff}
-.qs pre{margin:0;padding:20px 18px;font:400 14.5px/1.95 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
-.qs .p{color:var(--slate);user-select:none}.qs .c{font-weight:600}.qs .s{color:var(--cobalt);font-weight:600}.qs .f{color:var(--slate)}
-.qs-foot{padding:12px 18px;border-top:1px solid var(--rule);font:400 12.5px/1.6 var(--mono);color:var(--slate)}
 
-section{padding:clamp(56px,7vw,92px) 0;border-top:1px solid var(--rule)}
-.sec-head{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(20px,5vw,80px);align-items:end;margin-bottom:clamp(28px,4vw,52px)}
-.sec-no{font:400 13px/1 var(--mono);color:var(--slate);margin:0 0 16px}
-.sec-no b{color:var(--ink);font-weight:600;margin-right:12px}
-h2{font:500 clamp(1.8rem,3.3vw,2.7rem)/1.1 var(--serif);letter-spacing:-.012em;margin:0;text-wrap:balance}
-.lede{color:var(--slate);margin:0;max-width:32em}
+def pipeline_html():
+    cells = [
+        (
+            "A / Capture", "Agent logs · post-commit hook", FIG_CAPTURE, "Session capture at commit time",
+            "Reads the session logs your agents already keep on disk: Claude Code and Codex CLI <span class=\"mono\">.jsonl</span>, "
+            "generic <span class=\"mono\">.json</span>, and Cursor or Markdown exports. An opt-in <span class=\"mono\">post-commit</span> "
+            "hook links recent sessions to the files each commit changed.",
+        ),
+        (
+            "B / Redact", "Fixed patterns · offline", FIG_REDACT, "Deterministic local redaction",
+            "Every prompt and summary passes through a fixed-pattern scrubber before anything is written: API keys, bearer tokens, "
+            "emails, home paths, non-loopback IPv4 addresses, and your own regexes in <span class=\"mono\">.labnoteignore</span>. "
+            "It records a count of what it removed.",
+        ),
+        (
+            "C / Archive", "PROVENANCE.md · RO-Crate 1.1", FIG_ARCHIVE, "Notebook entry and archive record",
+            "Appends a short, editable <span class=\"mono\">PROVENANCE.md</span> entry and writes valid RO-Crate 1.1 JSON-LD for a "
+            "Zenodo deposit. <span class=\"mono\">labnote verify</span> fails CI if a matching pattern ever appears in the committed files.",
+        ),
+    ]
+    out = []
+    for label, spec, fig, title, text in cells:
+        out.append(
+            f'<li class="pcell"><div class="pcell-top"><p class="lab">{label}</p><p class="lab">{spec}</p></div>'
+            f'<div class="pcell-fig" aria-hidden="true"><i class="dot"></i><i class="x"></i>{fig}</div>'
+            f'<h3 class="pcell-h">{title}</h3><p class="pcell-p">{text}</p></li>'
+        )
+    return f'<ol class="cells">{"".join(out)}</ol>'
 
-.fields{display:flex;border-bottom:1px solid var(--rule);margin-bottom:30px}
-.fields button{appearance:none;background:none;border:0;border-bottom:2px solid transparent;margin:0 38px -1px 0;padding:12px 0;font:600 16px/1.3 var(--sans);color:var(--slate);cursor:pointer;text-align:left}
-.fields button .a{font:400 .86em var(--mono)}
-.fields button:hover{color:var(--ink)}
-.fields button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
 
-.demo-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(24px,3vw,44px);align-items:start}
-.demo-grid>.col:first-child{position:sticky;top:20px}
-.col-head{display:flex;align-items:center;flex-wrap:wrap;gap:4px 9px;font:600 15px/1.4 var(--sans);margin:0 0 14px}
-.col-head>span:last-child{font-weight:400;color:var(--slate)}
-.sq{width:9px;height:9px;flex:none}.sq-crimson{background:var(--crimson)}.sq-green{background:var(--green)}
-.redactor,.transcript{background:var(--sheet);border:1px solid var(--rule)}
-.transcript{border-top:0}
-.redactor-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 14px;padding:12px 16px 12px 12px}
-.toggle{padding:12px 16px;font-size:14px}
-.demo.redacted .toggle{background:var(--crimson);border-color:var(--crimson);color:#fff}
-.demo.redacted .toggle:hover{background:#A01717}
-.status{font:600 14px/1.3 var(--sans);color:var(--crimson)}
-.demo.clean .status{color:var(--green)}
-.audit{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid var(--rule)}
-.audit div{padding:10px 0 11px 14px;border-left:1px solid var(--rule)}
-.audit div:first-child{border-left:0}
-.audit b{display:block;font:500 26px/1.05 var(--serif);font-variant-numeric:tabular-nums}
-.audit span{font:400 11.5px/1 var(--mono);color:var(--slate)}
-.filebar{display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 12px;padding:10px 16px;font:400 12.5px/1.5 var(--mono);color:var(--slate);background:var(--paper);border-bottom:1px solid var(--rule)}
-.filebar code{color:var(--ink);font-size:1em}
-.turn{display:grid;grid-template-columns:104px minmax(0,1fr);border-top:1px solid var(--rule)}
-.filebar+.turn{border-top:0}
-.who{padding:16px 0 16px 16px;font:400 11px/1.55 var(--mono);color:var(--slate);text-transform:uppercase;letter-spacing:.05em}
-.who b{display:block;color:var(--ink);font-weight:600}
-.say{padding:14px 18px 17px 16px;border-left:1px solid var(--rule);font-size:15px;line-height:1.64;overflow-wrap:anywhere}
-@keyframes snap{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
-.demo .leak.is-red{animation:snap .18s cubic-bezier(.2,.9,.3,1)}
+def ticker_html():
+    return "".join(f'<li>{esc(item)}<i class="x" aria-hidden="true"></i></li>' for item in TICKER)
 
-.tabs{display:flex;gap:30px;border-bottom:1px solid var(--rule)}
-.tabs button{appearance:none;background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:9px 0 11px;font:400 14px/1.25 var(--mono);color:var(--slate);cursor:pointer;text-align:left}
-.tabs button:hover{color:var(--ink)}
-.tabs button[aria-selected=true]{color:var(--ink);font-weight:600;border-bottom-color:var(--cobalt)}
-.panel{background:var(--sheet);border:1px solid var(--rule);border-top:0}
 
-.prov{padding:26px 28px 24px}
-.prov-title{font:500 21px/1.25 var(--serif);margin:0}
-.prov-note{font-size:13.5px;line-height:1.55;color:var(--slate);margin:6px 0 0;max-width:46em}
-.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:18px 0 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
-.metrics div{padding:10px 12px 11px 0}
-.metrics dt{font:400 11.5px/1.35 var(--mono);color:var(--slate)}
-.metrics dd{margin:3px 0 0;font:600 14px/1.3 var(--sans);overflow-wrap:anywhere}
-.entry-head{margin:22px 0 10px;font:500 20px/1.3 var(--serif)}
-.sha{font:600 .8em var(--mono);color:var(--cobalt);text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:4px;margin-right:10px}
-.rows{display:grid;grid-template-columns:128px minmax(0,1fr);margin:0}
-.rows dt{font:400 11px/1.75 var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--slate);padding:11px 12px 11px 0;border-top:1px solid var(--rule)}
-.rows dd{margin:0;padding:10px 0 11px 16px;border-top:1px solid var(--rule);border-left:1px solid var(--rule);font-size:14.5px;line-height:1.6;overflow-wrap:anywhere}
-.rows ul{margin:0;padding:0;list-style:none}
-.rows li{padding-left:15px;position:relative}
-.rows li+li{margin-top:7px}
-.rows li::before{content:"";position:absolute;left:0;top:.62em;width:5px;height:5px;background:var(--ink)}
-.signoff{display:flex;gap:14px;align-items:flex-start;padding:16px;border:1px solid var(--ink);background:var(--paper);cursor:pointer;transition:border-color .15s ease}
-.signoff input{appearance:none;-webkit-appearance:none;width:24px;height:24px;flex:none;margin:1px 0 0;border:2px solid var(--ink);border-radius:0;background:#fff;display:grid;place-content:center;cursor:pointer}
-.signoff input:checked{background:var(--green);border-color:var(--green)}
-.signoff input:checked::after{content:"";width:12px;height:7px;border-left:3px solid #fff;border-bottom:3px solid #fff;transform:translateY(-2px) rotate(-45deg)}
-.demo.verified .signoff{border-color:var(--green)}
-.signoff strong{display:block;font:600 16px/1.4 var(--sans)}
-.signoff small{display:block;font-size:13px;line-height:1.5;color:var(--slate);margin-top:2px}
-.wired{margin-top:4px}
-.wire{appearance:none;display:grid;grid-template-columns:200px minmax(0,1fr);gap:2px 14px;width:100%;background:none;border:0;border-bottom:1px solid var(--rule);padding:11px 0;font:400 12.5px/1.5 var(--mono);color:var(--slate);text-align:left;cursor:pointer}
-.wire:last-child{border-bottom:0;padding-bottom:0}
-.wire-file{color:var(--cobalt);text-decoration:underline}
-.wire b{color:var(--ink);font-weight:600}
-[data-live].on,.wire [data-live].on{color:var(--green);font-weight:700}
-
-.crate-bar{display:flex;flex-wrap:wrap;gap:4px 24px;padding:12px 18px;border-bottom:1px solid var(--rule);font:400 12.5px/1.5 var(--mono);color:var(--slate)}
-.crate-bar b{color:var(--ink);font-weight:600}
-.json{position:relative;padding:16px 18px 20px;font:400 13px/1.68 var(--mono);max-height:640px;overflow:auto}
-.jl{padding-left:calc(var(--i)*2ch);overflow-wrap:anywhere}
-@keyframes flash{from{background:rgba(21,128,61,.2)}to{background:transparent}}
-.jl.flash{animation:flash 1.6s ease-out}
-
-.disc{padding:24px 28px 28px}
-.disc-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
-.disc-head .label{min-width:0}
-.disc p{font:400 17px/1.62 var(--serif);margin:0;overflow-wrap:anywhere}
-.disc p b{font-weight:600}
-.disc hr{border:0;border-top:1px solid var(--rule);margin:24px 0 16px}
-.checks{display:grid;gap:7px;font:400 13px/1.6 var(--mono)}
-.ck{display:grid;grid-template-columns:4ch minmax(0,1fr);overflow-wrap:anywhere}
-.cb{font-weight:600;white-space:pre}
-.disc pre{margin:0;padding:16px 18px;background:var(--paper);border:1px solid var(--rule);font:400 13px/1.7 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
-
-.video-frame{background:var(--ink);border:1px solid var(--ink)}
-.video-frame video{aspect-ratio:16/9;background:var(--ink)}
-.video-cap{display:grid;grid-template-columns:170px minmax(0,1fr);background:var(--sheet);border:1px solid var(--rule);border-top:0}
-.video-cap>div{padding:18px 22px}
-.video-cap>div+div{border-left:1px solid var(--rule)}
-.video-cap .fig{font:600 13px/1.5 var(--mono)}
-.video-cap .fig span{display:block;font-weight:400;color:var(--slate)}
-.video-cap p{margin:0 0 12px;font-size:15.5px}
-.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px 24px;margin:0;padding:0;list-style:none;counter-reset:s;font-size:14px;color:var(--slate)}
-.steps li{counter-increment:s}
-.steps li::before{content:counter(s,decimal-leading-zero);font:400 12px var(--mono);color:var(--ink);margin-right:10px}
-
-.cmp{width:100%;border-collapse:collapse;font-size:15.5px;line-height:1.5}
-.cmp th,.cmp td{text-align:left;vertical-align:top;padding:18px 28px 19px 0;border-bottom:1px solid var(--rule)}
-.cmp thead th{font:600 15px/1.3 var(--mono);padding-bottom:12px;border-bottom:1px solid var(--ink)}
-.cmp thead th code{font-size:1em}
-.cmp thead .us{color:var(--cobalt);border-bottom:3px solid var(--cobalt)}
-.cmp tbody th{width:19%;font:400 11.5px/1.9 var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--slate)}
-.cmp td{width:27%;color:var(--slate)}
-.cmp td.us{color:var(--ink);font-weight:500}
-
-.timeline{display:grid;grid-template-columns:repeat(var(--n,5),minmax(0,1fr));margin:0;padding:0;list-style:none;border-top:1px solid var(--ink)}
-.timeline li{position:relative;padding:0 22px 0 0}
-.timeline li::before{content:"";display:block;width:1px;height:14px;background:var(--ink)}
-.mo{font:600 13.5px/1 var(--mono);margin:12px 0 10px}
-.mo span{font-weight:400;color:var(--slate)}
-.timeline p{margin:0;font-size:14.5px;line-height:1.56;color:var(--slate)}
-.deliv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 clamp(24px,4vw,64px);margin-top:clamp(40px,5vw,64px)}
-.deliv article{display:grid;grid-template-columns:44px minmax(0,1fr);padding:20px 0 26px;border-top:1px solid var(--rule)}
-.deliv .n{font:400 13px/1.9 var(--mono);color:var(--slate)}
-.lic{font:600 13px/1.9 var(--mono);color:var(--cobalt);margin:0 0 4px}
-.deliv p{margin:0;font-size:16px;line-height:1.58}
-.closing{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:18px 32px;margin-top:clamp(36px,5vw,56px);padding-top:28px;border-top:1px solid var(--rule)}
-.closing p{margin:0;max-width:36em;color:var(--slate)}
-
-footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px 24px;padding:26px 0 44px;border-top:1px solid var(--ink);font:400 13px/1.5 var(--mono);color:var(--slate)}
-footer .wordmark{font-size:14px}
-
-@media(max-width:980px){
-.hero-grid,.sec-head,.demo-grid{grid-template-columns:minmax(0,1fr)}
-.hero-grid{align-items:start}
-.demo-grid>.col:first-child{position:static}
-.timeline{grid-template-columns:minmax(0,1fr);border-top:0;border-left:1px solid var(--ink)}
-.timeline li{padding:0 0 24px 22px}
-.timeline li:last-child{padding-bottom:0}
-.timeline li::before{position:absolute;left:0;top:6px;width:14px;height:1px}
-.mo{margin-top:0}
-}
-@media(max-width:760px){
-.top nav{display:none}
-.deliv{grid-template-columns:minmax(0,1fr)}
-.cmp,.cmp tbody,.cmp tr,.cmp th,.cmp td{display:block;width:auto}
-.cmp thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.cmp tbody tr{border-top:1px solid var(--ink);padding:14px 0 6px}
-.cmp tbody th{border:0;padding:0 0 4px}
-.cmp td{padding:10px 0 12px}
-.cmp tbody tr td:last-child{border-bottom:0}
-.cmp td::before{content:attr(data-tool);display:block;font:600 13px/1.5 var(--mono);color:var(--ink)}
-.cmp td.us::before{color:var(--cobalt)}
-.video-cap{grid-template-columns:minmax(0,1fr)}
-.video-cap>div+div{border-left:0;border-top:1px solid var(--rule)}
-.steps{grid-template-columns:repeat(2,minmax(0,1fr))}
-}
-@media(max-width:600px){
-body{font-size:16px}
-.actions .btn{width:100%}
-.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 12px}
-.fields button{margin-right:0;font-size:14px;padding:10px 0}
-.fields .sep{display:none}.fields .d,.fields .a{display:block}
-.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 12px;align-items:end}
-.tabs button{font-size:12.5px;overflow-wrap:anywhere}
-.turn{grid-template-columns:minmax(0,1fr)}
-.who{display:flex;gap:10px;padding:13px 16px 0}
-.who b{display:inline}
-.say{border-left:0;padding:5px 16px 15px}
-.audit div{padding-left:10px}
-.audit span{font-size:10.5px}
-.prov,.disc{padding:20px 16px}
-.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
-.metrics div:nth-child(n+3){border-top:1px solid var(--rule)}
-.rows{grid-template-columns:minmax(0,1fr)}
-.rows dt{padding:10px 0 0}
-.rows dd{border:0;padding:1px 0 11px}
-.wire{grid-template-columns:minmax(0,1fr)}
-.json{padding:14px 12px 18px;font-size:12px}
-.jl{padding-left:calc(var(--i)*1ch)}
-.steps{grid-template-columns:minmax(0,1fr)}
-}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.demo .leak.is-red,.jl.flash{animation:none}.btn,.copy{transition:none}}
-"""
-
-JS = """
-(function () {
-  var all = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
-  var one = function (sel, root) { return (root || document).querySelector(sel); };
-
-  function copyText(text) {
-    if (navigator.clipboard && window.isSecureContext) { return navigator.clipboard.writeText(text); }
-    return new Promise(function (resolve, reject) {
-      var area = document.createElement('textarea');
-      area.value = text;
-      area.setAttribute('readonly', '');
-      area.style.position = 'fixed';
-      area.style.opacity = '0';
-      document.body.appendChild(area);
-      area.select();
-      var ok = false;
-      try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
-      document.body.removeChild(area);
-      if (ok) { resolve(); } else { reject(new Error('copy failed')); }
-    });
-  }
-
-  all('.copy').forEach(function (button) {
-    var label = button.textContent;
-    button.addEventListener('click', function () {
-      var from = button.getAttribute('data-copy-from');
-      var text = from ? document.getElementById(from).textContent : button.getAttribute('data-copy-text');
-      copyText(text.trim()).then(function () {
-        button.textContent = 'Copied';
-        button.classList.add('done');
-      }, function () {
-        button.textContent = 'Press Ctrl+C';
-      }).then(function () {
-        setTimeout(function () { button.textContent = label; button.classList.remove('done'); }, 1600);
-      });
-    });
-  });
-
-  var fields = all('.fields [role=tab]');
-  fields.forEach(function (tab) {
-    tab.addEventListener('click', function () {
-      fields.forEach(function (other) { other.setAttribute('aria-selected', String(other === tab)); });
-      all('.demo').forEach(function (demo) { demo.hidden = demo.id !== tab.getAttribute('aria-controls'); });
-    });
-  });
-
-  all('.demo').forEach(function (root) {
-    var leaks = all('.leak', root);
-    var toggle = one('.toggle', root);
-    var status = one('.status', root);
-    var box = one('.signoff input', root);
-    var tabs = all('.tabs [role=tab]', root);
-    var others = Number(root.getAttribute('data-others')) || 0;
-    var total = Number(root.getAttribute('data-total')) || 1;
-    var changed = false;
-
-    var timers = [];
-    var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    function tally() {
-      var done = leaks.filter(function (leak) { return leak.classList.contains('is-red'); });
-      all('[data-count]', root).forEach(function (cell) {
-        var kind = cell.getAttribute('data-count');
-        cell.textContent = done.filter(function (leak) { return leak.getAttribute('data-kind') === kind; }).length;
-      });
-      var exposed = leaks.length - done.length;
-      status.textContent = done.length ? done.length + ' redacted locally, ' + exposed + ' exposed' : exposed + ' sensitive items exposed';
-      root.classList.toggle('clean', exposed === 0);
-    }
-
-    // Blacks the spans out one after another, so the audit counts tick up as each one goes.
-    function setRedacted(on) {
-      timers.forEach(clearTimeout);
-      timers = [];
-      root.classList.toggle('redacted', on);
-      one('span', toggle).textContent = on ? 'Show raw leaks' : 'Apply local redactor';
-      toggle.setAttribute('aria-pressed', String(on));
-      leaks.forEach(function (leak, i) {
-        var flip = function () {
-          leak.textContent = leak.getAttribute(on ? 'data-red' : 'data-raw');
-          leak.classList.toggle('is-red', on);
-          tally();
-        };
-        if (on && !still) { timers.push(setTimeout(flip, i * 110)); } else { flip(); }
-      });
-      tally();
-    }
-
-    function setVerified(on) {
-      root.classList.toggle('verified', on);
-      all('[data-live]', root).forEach(function (node) {
-        var what = node.getAttribute('data-live');
-        if (what === 'status') { node.textContent = on ? 'CompletedActionStatus' : 'PotentialActionStatus'; }
-        if (what === 'verified') { node.textContent = on ? 'true' : 'false'; }
-        if (what === 'count') { node.textContent = others + (on ? 1 : 0); }
-        if (what === 'box') { node.textContent = others + (on ? 1 : 0) >= total ? '[x] ' : '[ ] '; }
-        node.classList.toggle('on', on);
-      });
-    }
-
-    function show(name) {
-      tabs.forEach(function (tab) { tab.setAttribute('aria-selected', String(tab.getAttribute('data-tab') === name)); });
-      all('.panel', root).forEach(function (panel) { panel.hidden = panel.getAttribute('data-panel') !== name; });
-      if (name === 'crate' && changed) {
-        var pane = one('.json', root);
-        var line = one('.jl.live', pane);
-        pane.scrollTop = Math.max(0, line.offsetTop - pane.clientHeight / 2);
-        all('.jl.live', pane).forEach(function (row) {
-          row.classList.remove('flash');
-          void row.offsetWidth;
-          row.classList.add('flash');
-        });
-        changed = false;
-      }
-    }
-
-    toggle.addEventListener('click', function () { setRedacted(!root.classList.contains('redacted')); });
-    box.addEventListener('change', function () { changed = true; setVerified(box.checked); });
-    tabs.forEach(function (tab) { tab.addEventListener('click', function () { show(tab.getAttribute('data-tab')); }); });
-    all('.wire', root).forEach(function (wire) { wire.addEventListener('click', function () { show(wire.getAttribute('data-goto')); }); });
-    setVerified(box.checked);
-  });
-})();
-"""
+def json_ld(version):
+    graph = [
+        {
+            "@type": "WebSite",
+            "@id": f"{ORIGIN}/#website",
+            "url": f"{ORIGIN}/",
+            "name": "git-labnote",
+            "description": DESCRIPTION,
+            "inLanguage": "en",
+        },
+        {
+            "@type": "SoftwareApplication",
+            "@id": f"{ORIGIN}/#software",
+            "name": "git-labnote",
+            "url": f"{ORIGIN}/",
+            "description": DESCRIPTION,
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": "macOS, Linux, Windows (Python 3.10+)",
+            "softwareVersion": version,
+            "softwareRequirements": "Python 3.10 or newer, standard library only",
+            "license": "https://spdx.org/licenses/Apache-2.0",
+            "isAccessibleForFree": True,
+            "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+            "image": f"{ORIGIN}/og.png",
+            "creator": {"@type": "Person", "@id": f"{ORIGIN}/#creator", "name": "Keith Baumwald"},
+        },
+    ]
+    return json.dumps({"@context": "https://schema.org", "@graph": graph}, indent=2)
 
 
 def page():
     demos = [load_demo(cfg) for cfg in DEMOS]
-    posthog = POSTHOG.read_text()
-    field_tabs = "".join(
-        f'<button type="button" role="tab" id="field-{d["key"]}" aria-controls="demo-{d["key"]}" aria-selected="{str(i == 0).lower()}">'
-        f'<span class="d">{d["field"]}</span><span class="sep"> · </span><span class="a">{d["agent"]}</span></button>'
+    first = demos[0]
+    schedule, deliverables, period = roadmap()
+    months, count = NUMBER_WORDS[len(schedule)], NUMBER_WORDS[len(deliverables)].lower()
+    keys = "".join(
+        f'<button type="button" class="camp-key" data-demo="{d["key"]}" aria-controls="demo-{d["key"]}" aria-pressed="{str(i == 0).lower()}">'
+        f'<span class="ck-name">{d["field"]}</span><span class="ck-spec mono">{d["agent"]} · {esc(Path(d["session"]).suffix)}</span></button>'
         for i, d in enumerate(demos)
     )
-    steps = "".join(f"<li>{esc(c)}</li>" for c in CHAPTERS)
-    road_title, road_period, road_html = roadmap()
-    icon = "data:image/svg+xml," + MARK.replace("#", "%23").replace('"', "'").replace("<", "%3C").replace(">", "%3E")
-    title = "git-labnote: keep the lab notebook when AI writes the analysis code"
-    description = (
-        "A local-first CLI that turns AI coding sessions into a privacy-scrubbed lab notebook in your repository: "
-        "PROVENANCE.md, RO-Crate 1.1 metadata and a journal-ready AI disclosure."
-    )
-    return f"""<!doctype html>
+    steps = "".join(f'<li><span class="mono">{n:02d}</span>{esc(c)}</li>' for n, c in enumerate(CHAPTERS, 1))
+    return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{title}</title>
-<meta name="description" content="{description}">
-<meta property="og:title" content="{title}">
-<meta property="og:description" content="{description}">
-<meta property="og:type" content="website">
-<meta name="theme-color" content="#FAF8F3">
-<link rel="icon" href="{icon}">
-{posthog}
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{TITLE}</title>
+  <meta name="description" content="{DESCRIPTION}" />
+  <meta name="author" content="Keith Baumwald" />
+  <meta name="theme-color" content="{PAPER}" />
+  <link rel="canonical" href="{ORIGIN}/" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="git-labnote" />
+  <meta property="og:title" content="{TITLE}" />
+  <meta property="og:description" content="{DESCRIPTION}" />
+  <meta property="og:url" content="{ORIGIN}/" />
+  <meta property="og:image" content="{ORIGIN}/og.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="{OG_ALT}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="{TITLE}" />
+  <meta name="twitter:description" content="{DESCRIPTION}" />
+  <meta name="twitter:image" content="{ORIGIN}/og.png" />
+  <meta name="twitter:image:alt" content="{OG_ALT}" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+  <script type="application/ld+json">
+{json_ld(first["version"])}
+  </script>
+{posthog_snippet()}
 {FONTS}
-<style>{TOKENS}{CSS}</style>
+  <link rel="stylesheet" href="./styles.css" />
 </head>
-<body id="top">
-<div class="wrap">
-<header class="top">
-<a class="wordmark" href="#top">{MARK}git-labnote</a>
-<nav aria-label="Sections"><a href="#demo">Demo</a><a href="#video">Video</a><a href="#compare">Comparison</a><a href="#roadmap">Roadmap</a></nav>
-</header>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
 
-<main>
-<div class="hero">
-<p class="eyebrow">Open source, Apache 2.0. Python 3.10+, zero dependencies.</p>
-<h1><span>AI writes the analysis code.</span> <em>Keep the <span class="u">lab notebook</span>.</em></h1>
-<div class="hero-grid">
-<div>
-<p class="sub">git-labnote turns local AI coding sessions into a short, privacy-scrubbed notebook entry in your repository: what was asked, what was decided, what was rejected, and what a human checked.</p>
-<div class="actions">
-<a class="btn btn-ink" href="#demo">{ICON_DOWN}Try Interactive Demo</a>
-<a class="btn btn-cobalt" href="#video">{ICON_PLAY}Watch 50s Video</a>
-<a class="btn btn-paper" href="/proposal.pdf">{ICON_DOC}Read 5-Page Proposal PDF</a>
-</div>
-</div>
-<div class="qs">
-<div class="qs-head"><span class="label">Quickstart</span><button type="button" class="copy" data-copy-text="{esc(chr(10).join(QUICKSTART))}">Copy</button></div>
-<pre>{quickstart_html()}</pre>
-<div class="qs-foot">Runs offline. Raw transcripts never leave your machine.</div>
-</div>
-</div>
-</div>
+  <header class="bar">
+    <div class="plate bar-in">
+      <a class="wordmark" href="#top" aria-label="git-labnote home">{mark()}<span>GIT-LABNOTE</span></a>
+      <nav class="bar-nav" aria-label="Sections">
+        <a href="#demo">Demo</a>
+        <a href="#pipeline">Pipeline</a>
+        <a href="#video">Video</a>
+        <a href="#roadmap">Roadmap</a>
+        <a href="/proposal.pdf">Proposal PDF</a>
+      </nav>
+      <p class="bar-tele" aria-hidden="true"><span id="utc"></span><span class="tele-loc">Apache 2.0 · RO-Crate&nbsp;1.1</span></p>
+    </div>
+  </header>
 
-<section id="demo">
-<div class="sec-head">
-<div><p class="sec-no"><b>01</b>Interactive demo</p><h2>One session, before and after the redactor.</h2></div>
-<p class="lede">Three sample sessions from three agents. On the left, what sat in the local transcript. On the right, the files git-labnote wrote from it, rendered from the real output.</p>
-</div>
-<div class="fields" role="tablist" aria-label="Discipline">{field_tabs}</div>
-{"".join(demo_html(d, i == 0) for i, d in enumerate(demos))}
-</section>
+  <main id="main">
+    <section class="hero" id="top">
+      <canvas class="hero-canvas" id="heroMesh" aria-hidden="true"></canvas>
+      <div class="plate hero-in">
+        <p class="lab hero-fig">Fig. 01 / Local-first provenance CLI, v{esc(first["version"])}</p>
+        <div class="hero-obj" id="heroObj">
+          <p class="lab hero-figb">Fig. 01B / Commit {esc(first["record"]["commit_sha"])}. One AI session, kept as a redacted notebook entry and an RO-Crate record.</p>
+        </div>
+        <h1 class="hero-h">
+          <span class="hl">AI session</span>
+          <span class="hl hl-to"><i aria-hidden="true"></i>to</span>
+          <span class="hl hl-out">Lab notebook</span>
+        </h1>
+        <div class="hero-foot">
+          <div class="hero-say">
+            <p class="hero-lede">AI writes the analysis code. Keep the lab notebook.</p>
+            <p class="hero-sub">git-labnote turns local AI coding sessions into a short, privacy-scrubbed notebook entry in your repository: what was asked, what was decided, what was rejected, and what a human checked.</p>
+            <div class="hero-acts">
+              <a class="btn" href="#demo">Inspect live demo</a>
+              <a class="btn btn-soft" href="#video">Watch 50s video</a>
+              <a class="btn btn-soft" href="/proposal.pdf">Read 5-page PDF</a>
+            </div>
+          </div>
+          <div class="hero-side">
+            <div class="qs">
+              <div class="qs-head"><p class="lab">Quickstart</p><button type="button" class="key key-paper" data-copy="{esc(chr(10).join(QUICKSTART))}">Copy</button></div>
+              <pre class="mono">{quickstart_html()}</pre>
+              <p class="qs-foot mono">Runs offline. Raw transcripts never leave your machine.</p>
+            </div>
+            <dl class="hero-spec" aria-label="git-labnote at a glance">
+              <div><dt class="lab">Uploaded</dt><dd>0 bytes</dd></div>
+              <div><dt class="lab">Dependencies</dt><dd>0</dd></div>
+              <div><dt class="lab">Metadata</dt><dd>RO-Crate 1.1</dd></div>
+            </dl>
+          </div>
+        </div>
+      </div>
+    </section>
 
-<section id="video">
-<div class="sec-head">
-<div><p class="sec-no"><b>02</b>Walkthrough</p><h2>The whole loop in 50 seconds.</h2></div>
-<p class="lede">One climate-science session, from the raw transcript to the paragraph a journal asks for.</p>
-</div>
-<div class="video-frame"><video controls playsinline preload="metadata" poster="demo-poster.png" style="width:100%;height:auto;display:block"><source src="demo.mp4" type="video/mp4"></video></div>
-<div class="video-cap">
-<div class="fig">Fig. 1<span>0:50, captions only</span></div>
-<div><p>A 50-second walkthrough in nine captioned steps. No audio needed.</p><ol class="steps">{steps}</ol></div>
-</div>
-</section>
+    <div class="ticker" id="ticker" aria-label="git-labnote at a glance">
+      <div class="ticker-track">
+        <ul class="ticker-set">{ticker_html()}</ul>
+      </div>
+    </div>
 
-<section id="compare">
-<div class="sec-head">
-<div><p class="sec-no"><b>03</b>Comparison</p><h2>Blame tracks lines. Chat exports keep everything. A lab notebook keeps the reasoning.</h2></div>
-<p class="lede">Research software needs the middle ground: the decisions without the transcript, in a format an archive understands.</p>
-</div>
-{compare_html()}
-</section>
+    <section class="sec" id="gap" aria-labelledby="gapTitle">
+      <div class="plate sec-in">
+        <header class="rail">
+          <p class="lab rail-n">00 / The gap</p>
+          <h2 class="rail-h" id="gapTitle"><span>The code is committed.</span> <span class="ho">The reasoning is gone.</span></h2>
+        </header>
 
-<section id="roadmap">
-<div class="sec-head">
-<div><p class="sec-no"><b>04</b>Roadmap</p><h2>{road_title}</h2></div>
-<p class="lede">Proposed to the Research Software Catalyst Fund for {road_period}. Everything ships open: Apache 2.0 on GitHub, CC BY 4.0 and CC0 on Zenodo.</p>
-</div>
-{road_html}
-<div class="closing"><p>The full plan, budget and schedule are in the five-page proposal.</p><a class="btn btn-ink" href="/proposal.pdf">{ICON_DOC}Read 5-Page Proposal PDF</a></div>
-</section>
-</main>
+        <div class="pain">
+          <p class="manifesto">
+            <b>A short prompt can produce a working analysis script in two minutes.</b>
+            <span>It can also pick an outlier cutoff, a baseline window and a library, and throw away two methods on the way. When the terminal closes, that reasoning goes with it.</span>
+            <b>git-labnote writes it down before the commit lands.</b>
+          </p>
 
-<footer><a class="wordmark" href="#top">{MARK}git-labnote</a><span>Apache 2.0 · CC BY 4.0 · CC0 · Keith Baumwald</span></footer>
-</div>
-<script>{JS}</script>
+          <figure class="dial">
+            <svg viewBox="0 0 440 440" role="img" aria-label="git-labnote at the centre of four open standards: RO-Crate 1.1, CITATION.cff, FAIR4RS and JOSS">
+              <circle class="ring" cx="220" cy="220" r="200" />
+              <circle class="dots" cx="220" cy="220" r="172" />
+              <g class="sweep">
+                <line class="hand" x1="220" y1="220" x2="420" y2="220" />
+                <circle class="tip" cx="392" cy="220" r="5" />
+              </g>
+              <g class="sway" style="--d:13s;--a:-7deg;--b:9deg">
+                <path class="arc arc-verm" id="arcCrate" d="M237.4 419.2A200 200 0 0 0 413.2 271.8" />
+                <text dy="3.8"><textPath href="#arcCrate" startOffset="50%" text-anchor="middle">RO-CRATE 1.1</textPath></text>
+              </g>
+              <g class="sway" style="--d:17s;--a:8deg;--b:-10deg">
+                <path class="arc arc-ink" id="arcCff" d="M79 182.2A146 146 0 0 1 245.3 76.2" />
+                <text class="on-ink" dy="3.8"><textPath href="#arcCff" startOffset="50%" text-anchor="middle">CITATION.CFF</textPath></text>
+              </g>
+              <g class="sway" style="--d:11s;--a:-8deg;--b:8deg">
+                <path class="arc arc-amber" id="arcFair" d="M108.4 210.2A112 112 0 0 0 210.2 331.6" />
+                <text dy="3.8"><textPath href="#arcFair" startOffset="50%" text-anchor="middle">FAIR4RS</textPath></text>
+              </g>
+              <g class="sway" style="--d:15s;--a:7deg;--b:-9deg">
+                <path class="arc arc-ink" id="arcJoss" d="M258.3 114.8A112 112 0 0 1 317 276" />
+                <text class="on-ink" dy="3.8"><textPath href="#arcJoss" startOffset="50%" text-anchor="middle">JOSS</textPath></text>
+              </g>
+              <circle class="hub" cx="220" cy="220" r="52" />
+              <text class="hub-t" x="220" y="225" text-anchor="middle">LABNOTE</text>
+              <path class="reg" d="M50 62l12 12M62 62l-12 12" />
+              <path class="reg" d="M58 366l12 12M70 366l-12 12" />
+              <path class="reg reg-v" d="M384 40l12 12M396 40l-12 12" />
+            </svg>
+            <figcaption class="lab dial-cap">Fig. 02 / Four open standards, one local record</figcaption>
+          </figure>
+        </div>
+
+        {strip_html()}
+      </div>
+    </section>
+
+    <section class="well" id="demo" aria-labelledby="demoTitle">
+      <div class="plate">
+        <header class="rail">
+          <p class="lab rail-n">01 / Live provenance artifact</p>
+          <h2 class="rail-h" id="demoTitle"><span>Real sessions.</span> <span>Real output.</span></h2>
+        </header>
+        <div class="intro">
+          <p class="lab">Fig. 03 / Live, in your browser</p>
+          <p>Three sample sessions from three agents. Apply the redactor to the local transcript, then tick the sign-off box on the committed notebook entry. The RO-Crate record and the journal disclosure change with it.</p>
+        </div>
+
+        <div class="camp-rail">
+          <div class="camp-keys" role="group" aria-label="Discipline">{keys}</div>
+          <dl class="camp-meta" id="campMeta"></dl>
+        </div>
+
+        <div class="annunciator" id="annunciator" aria-live="polite"><span class="ann-head" id="annHead"></span><span class="ann-detail mono" id="annDetail"></span></div>
+
+        {"".join(demo_html(d, i == 0) for i, d in enumerate(demos))}
+
+        <footer class="well-foot mono">
+          <span class="proof">0 B uploaded</span>
+          <span>Every redaction, RO-Crate graph, and checklist on this page comes from a real git-labnote CLI run.</span>
+        </footer>
+      </div>
+    </section>
+
+    <section class="sec" id="pipeline" aria-labelledby="howTitle">
+      <div class="plate sec-in">
+        <header class="rail">
+          <p class="lab rail-n">02 / Deterministic pipeline</p>
+          <h2 class="rail-h" id="howTitle"><span>Three steps.</span> <span>Zero uploads.</span></h2>
+        </header>
+        <div class="intro">
+          <p>The redactor is fixed patterns in the Python standard library, with no network calls. Pulling decisions out of a messy chat is heuristic and will miss nuance, so the entry is plain Markdown you are meant to correct before a release.</p>
+        </div>
+        {pipeline_html()}
+      </div>
+    </section>
+
+    <section class="sec sec-tight" id="video" aria-labelledby="videoTitle">
+      <div class="plate sec-in">
+        <header class="rail">
+          <p class="lab rail-n">03 / 50-second walkthrough</p>
+          <h2 class="rail-h" id="videoTitle"><span>The whole loop</span> <span>in 50 seconds.</span></h2>
+        </header>
+        <div class="intro">
+          <p>One climate-science session, from the raw transcript to the paragraph a journal asks for.</p>
+        </div>
+        <figure class="film">
+          <div class="film-frame">
+            <i class="x" aria-hidden="true"></i><i class="x" aria-hidden="true"></i><i class="x" aria-hidden="true"></i><i class="x" aria-hidden="true"></i>
+            <video controls playsinline preload="metadata" poster="demo-poster.png"><source src="demo.mp4" type="video/mp4" /></video>
+          </div>
+          <figcaption class="film-cap">
+            <p class="lab">Fig. 04 / 0:50, captions only</p>
+            <ol class="steps">{steps}</ol>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="sec" id="roadmap" aria-labelledby="roadTitle">
+      <div class="plate sec-in">
+        <header class="rail">
+          <p class="lab rail-n">04 / {months}-month roadmap &amp; deliverables</p>
+          <h2 class="rail-h" id="roadTitle"><span>{months} months.</span> <span>{count.capitalize()} open deliverables.</span></h2>
+        </header>
+        <div class="intro">
+          <p>Proposed to the Research Software Catalyst Fund for {period}. Everything ships open: Apache 2.0 on GitHub, CC BY 4.0 and CC0 on Zenodo.</p>
+        </div>
+        {roadmap_html(schedule, deliverables)}
+      </div>
+    </section>
+  </main>
+
+  <footer class="base" id="open">
+    <div class="plate base-in">
+      <p class="lab">05 / Open by default</p>
+      <p class="base-h"><span>Keep the <i class="base-disc" aria-hidden="true"></i></span> <span class="fo">lab notebook.</span></p>
+      <div class="base-row">
+        <a class="base-site" href="{ORIGIN}/">git-labnote.org</a>
+        <a class="btn btn-paper" href="/proposal.pdf">Read 5-page PDF</a>
+        <p class="lab base-note">The full plan, budget and schedule are in the five-page proposal.</p>
+      </div>
+      <dl class="entity">
+        <div class="entity-row"><dt class="lab">Software</dt><dd>Apache 2.0 <span class="entity-note">CLI, git hook, CI leak gate</span></dd></div>
+        <div class="entity-row"><dt class="lab">Profile and report</dt><dd>CC BY 4.0 <span class="entity-note">Zenodo, with DOI</span></dd></div>
+        <div class="entity-row"><dt class="lab">Redaction test corpus</dt><dd>CC0 <span class="entity-note">Zenodo, with DOI</span></dd></div>
+        <div class="entity-row"><dt class="lab">Author</dt><dd>Keith Baumwald <span class="entity-note">Applying as an individual</span></dd></div>
+      </dl>
+      <p class="lab base-end"><span>© 2026 Keith Baumwald</span><span>Apache 2.0 · CC BY 4.0 · CC0</span></p>
+    </div>
+  </footer>
+
+  <script src="./site.js"></script>
 </body>
 </html>
 """
 
 
-def main():
-    DIST.mkdir(exist_ok=True)
-    out = DIST / "index.html"
-    out.write_text(page())
-    print(f"wrote {out} ({out.stat().st_size // 1024} KB)")
+# ---------------------------------------------------------------- OG card
 
+
+def og_template():
+    """The 1200 x 630 social card. build.py screenshots it to og.png."""
+    figure = figure_svg(975, 262, 35.5, t=13.2, disc=(1086, 188, 110))
+    crosses = "".join(cross(x, y, 4, "#8A8D89", 1) for x, y in ((445, 100), (695, 86), (1115, 452))) + cross(603, 200, 4.5, VERM, 1.3)
+    facts = "".join(f"<span>{esc(t)}</span>" for t in ("0 B uploaded", "RO-Crate 1.1", "CITATION.cff", "Apache 2.0"))
+    facts = facts.replace("</span><span>", '</span><i class="x"></i><span>')
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="robots" content="noindex" />
+<title>git-labnote social card</title>
+{FONTS}
+<style>
+{TOKENS}
+html, body {{ margin: 0; }}
+body {{ width: 1200px; height: 630px; overflow: hidden; background: var(--paper); color: var(--ink); font-family: var(--font-ui); -webkit-font-smoothing: antialiased; }}
+.card {{ position: relative; width: 1200px; height: 630px; overflow: hidden; }}
+.card > svg {{ position: absolute; inset: 0; }}
+.top {{ position: absolute; left: 56px; right: 56px; top: 34px; display: flex; justify-content: space-between; align-items: center; }}
+.wm {{ display: flex; align-items: center; gap: 13px; font: 900 23px/1 var(--font-ui); font-stretch: 112%; letter-spacing: 0.02em; }}
+.fig {{ font: 500 13.5px/1 var(--font-mono); font-stretch: 80%; letter-spacing: 0.09em; text-transform: uppercase; color: var(--ink-2); }}
+h1 {{ position: absolute; left: 56px; top: 184px; margin: 0; font: 900 88px/0.9 var(--font-ui); font-stretch: 100%; letter-spacing: -0.028em; text-transform: uppercase; }}
+h1 span {{ display: block; white-space: nowrap; }}
+h1 .to {{ display: flex; align-items: center; gap: 0.36em; margin: 0.15em 0 0.16em; font-size: 0.46em; font-weight: 300; letter-spacing: 0; line-height: 1; }}
+h1 .to i {{ width: 1.6em; height: 2px; background: var(--ink); }}
+h1 .out {{ color: var(--paper); letter-spacing: -0.006em; -webkit-text-stroke: 0.034em var(--ink); paint-order: stroke fill; }}
+.say {{ position: absolute; left: 56px; top: 408px; margin: 0; padding: 4px 10px 4px 0; background: var(--paper); font: 500 21px/1.3 var(--font-ui); letter-spacing: -0.012em; }}
+.foot {{ position: absolute; left: 0; right: 0; bottom: 0; height: 50px; padding: 0 56px; display: flex; align-items: center; justify-content: space-between; background: var(--ink); color: var(--paper); font: 500 13.5px/1 var(--font-mono); font-stretch: 82%; letter-spacing: 0.09em; text-transform: uppercase; }}
+.facts {{ display: flex; align-items: center; gap: 22px; }}
+.foot .x {{ position: relative; width: 9px; height: 9px; color: var(--verm); }}
+.foot .x::before, .foot .x::after {{ content: ""; position: absolute; left: 50%; top: -2px; width: 1.5px; height: 13px; margin-left: -0.75px; background: currentColor; transform: rotate(45deg); }}
+.foot .x::after {{ transform: rotate(-45deg); }}
+.foot .site {{ color: #B7BAB4; }}
+</style>
+</head>
+<body>
+<div class="card">
+<svg width="1200" height="630" viewBox="0 0 1200 630" aria-hidden="true">{mesh_svg(1200, 580, t=14, horizon=0.6, rows=20, alpha=0.24)}{crosses}{figure}</svg>
+<div class="top"><div class="wm">{mark(30, INK)}<span>GIT-LABNOTE</span></div><div class="fig">Fig. 01 / git-labnote.org</div></div>
+<h1><span>AI session</span><span class="to"><i></i>to</span><span class="out">Lab notebook</span></h1>
+<p class="say">AI coding sessions to a redacted decision log in your repository.</p>
+<div class="foot"><div class="facts">{facts}</div><div class="site">Python stdlib only</div></div>
+</div>
+</body>
+</html>
+"""
+
+
+# ---------------------------------------------------------------- static files
+
+HEADERS = """/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+/styles.css
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/site.js
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/demo.mp4
+  Cache-Control: public, max-age=86400
+
+/proposal.pdf
+  Cache-Control: public, max-age=3600, must-revalidate
+  Content-Disposition: inline; filename="git-labnote-catalyst-proposal.pdf"
+
+/og-template.html
+  X-Robots-Tag: noindex
+"""
+
+ROBOTS = f"""User-agent: *
+Allow: /
+Disallow: /og-template.html
+
+Sitemap: {ORIGIN}/sitemap.xml
+"""
+
+
+def sitemap():
+    urls = "".join(f"  <url><loc>{ORIGIN}{path}</loc></url>\n" for path in ("/", "/proposal.pdf"))
+    return f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</urlset>\n'
+
+
+def shoot(source, out, width, height):
+    """Screenshot a local HTML file with headless Chrome."""
+    subprocess.run(
+        [
+            CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1",
+            f"--window-size={width},{height}", "--virtual-time-budget=9000", f"--screenshot={out}", Path(source).as_uri(),
+        ],
+        check=True, capture_output=True,
+    )
+
+
+def render_images():
+    shoot(DIST / "og-template.html", DIST / "og.png", 1200, 630)
+    with tempfile.TemporaryDirectory() as tmp:
+        icon = Path(tmp) / "icon.html"
+        sized = FAVICON.replace("<svg ", '<svg width="720" height="720" style="display:block" ', 1)
+        icon.write_text(f'<!DOCTYPE html><html><body style="margin:0">{sized}</body></html>')
+        big = Path(tmp) / "icon.png"
+        shoot(icon, big, 720, 720)
+        for name, size in (("favicon-32.png", 32), ("apple-touch-icon.png", 180)):
+            subprocess.run(["sips", "-z", str(size), str(size), str(big), "--out", str(DIST / name)], check=True, capture_output=True)
+
+
+def main():
+    css = (SITE / "src" / "styles.css").read_text()
+    js = (SITE / "src" / "site.js").read_text()
+    DIST.mkdir(exist_ok=True)
+    files = {
+        "index.html": page(),
+        "styles.css": CSS_HEAD + TOKENS + css,
+        "site.js": js.replace("__PRISM__", json.dumps(PRISM, separators=(",", ":"))),
+        "favicon.svg": FAVICON,
+        "og-template.html": og_template(),
+        "robots.txt": ROBOTS,
+        "sitemap.xml": sitemap(),
+        "_headers": HEADERS,
+    }
+    for name, text in files.items():
+        (DIST / name).write_text(guard(text, name))
+        print(f"wrote dist/{name} ({len(text.encode()) / 1024:.1f} KB)")
+    if Path(CHROME).exists():
+        render_images()
+        print("rendered dist/og.png, dist/favicon-32.png, dist/apple-touch-icon.png")
+    else:
+        print("Chrome not found: og.png and the favicon PNGs were not rendered")
+    missing = [name for name in ("demo.mp4", "demo-poster.png", "proposal.pdf") if not (DIST / name).exists()]
+    if missing:
+        print(f"still missing from dist/: {', '.join(missing)} (run build_pdf.py and build_video_frames.py)")
+
+
+CSS_HEAD = """/* git-labnote.org
+   Crisp enamel ground, jet ink, and one vermilion used as a brand accent: flat discs,
+   registration marks, index squares and active states. The live provenance artifact sits
+   in a dark inspection well, where colour is reserved for run data and verdicts:
+   structure cobalt, exposed spans vermilion, live values amber, pass green. */
+
+"""
 
 if __name__ == "__main__":
     main()

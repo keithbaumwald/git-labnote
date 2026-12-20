@@ -1,0 +1,481 @@
+// git-labnote.org page script: the UTC clock, the fact ticker, the copy keys, the live provenance
+// artifact (discipline keys, local redactor, human sign-off) and the hero figure (a projected
+// wireframe mesh with a commit prism, two telemetry rings and a flat disc). No dependencies.
+(function () {
+  "use strict";
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  function all(sel, root) {
+    return Array.prototype.slice.call((root || document).querySelectorAll(sel));
+  }
+
+  function one(sel, root) {
+    return (root || document).querySelector(sel);
+  }
+
+  var still = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+
+  // ---------- UTC clock in the top bar ----------
+  var utc = $("utc");
+  if (utc) {
+    var two = function (n) { return (n < 10 ? "0" : "") + n; };
+    var tickClock = function () {
+      var d = new Date();
+      utc.textContent = "UTC " + two(d.getUTCHours()) + ":" + two(d.getUTCMinutes()) + ":" + two(d.getUTCSeconds());
+    };
+    tickClock();
+    setInterval(tickClock, 1000);
+  }
+
+  // ---------- Ticker: repeat the fact set until it covers the bar, then loop by one set width ----------
+  var ticker = $("ticker");
+  function buildTicker() {
+    if (!ticker || still.matches) return;
+    var track = one(".ticker-track", ticker);
+    var first = one(".ticker-set", track);
+    all(".ticker-set", track).slice(1).forEach(function (n) { track.removeChild(n); });
+    var w = first.getBoundingClientRect().width;
+    if (!w) return;
+    var copies = Math.ceil(ticker.clientWidth / w) + 1;
+    for (var i = 0; i < copies; i++) {
+      var clone = first.cloneNode(true);
+      clone.setAttribute("aria-hidden", "true");
+      track.appendChild(clone);
+    }
+    ticker.style.setProperty("--shift", -w + "px");
+    ticker.style.setProperty("--dur", Math.round(w / 34) + "s");
+    ticker.classList.add("is-run");
+  }
+  buildTicker();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(buildTicker);
+
+  // ---------- Copy keys ----------
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).catch(function () { return legacyCopy(text); });
+    }
+    return legacyCopy(text);
+  }
+
+  function legacyCopy(text) {
+    return new Promise(function (resolve, reject) {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;left:-999px;top:0;opacity:0";
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      if (ok) resolve(); else reject(new Error("copy failed"));
+    });
+  }
+
+  all("[data-copy], [data-copy-from]").forEach(function (key) {
+    var idle = key.textContent;
+    var timer = 0;
+    key.addEventListener("click", function () {
+      var from = key.getAttribute("data-copy-from");
+      var text = from ? $(from).textContent : key.getAttribute("data-copy");
+      var settle = function (label, done) {
+        key.textContent = label;
+        key.classList.toggle("is-done", done);
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          key.textContent = idle;
+          key.classList.remove("is-done");
+        }, 1800);
+      };
+      copyText(text.trim()).then(function () { settle("Copied", true); }, function () { settle("Select text", false); });
+    });
+  });
+
+  // ---------- Live provenance artifact ----------
+  var annunciator = $("annunciator");
+  var annHead = $("annHead");
+  var annDetail = $("annDetail");
+  var campMeta = $("campMeta");
+  var keys = all(".camp-key");
+  var demos = {};
+  var active = null;
+
+  function announce(demo, swap) {
+    if (!annunciator || demo !== active) return;
+    var left = demo.leaks.length - demo.done;
+    var signed = demo.others + (demo.box.checked ? 1 : 0);
+    var sign = "Human sign-off: " + signed + " of " + demo.total + (demo.total === 1 ? " entry" : " entries");
+    if (left === 0) {
+      annHead.textContent = "0 leaks verified · " + demo.done + " redacted locally";
+      annDetail.textContent = "Committed files pass the tool's own leak scan. " + sign;
+    } else if (demo.done === 0) {
+      annHead.textContent = left + " sensitive items exposed";
+      annDetail.textContent = demo.file + " · raw local transcript, nothing redacted yet. " + sign;
+    } else {
+      annHead.textContent = demo.done + " redacted locally · " + left + " exposed";
+      annDetail.textContent = demo.file + " · local redactor running. " + sign;
+    }
+    annunciator.classList.toggle("is-clear", left === 0);
+    if (swap && !still.matches) {
+      annunciator.classList.remove("is-swap");
+      void annunciator.offsetWidth;
+      annunciator.classList.add("is-swap");
+    }
+  }
+
+  function showMeta(demo) {
+    if (!campMeta) return;
+    campMeta.textContent = "";
+    demo.meta.forEach(function (pair) {
+      var row = document.createElement("div");
+      var dt = document.createElement("dt");
+      var dd = document.createElement("dd");
+      dt.className = "legend";
+      dt.textContent = pair[0];
+      dd.className = "mono";
+      dd.textContent = pair[1];
+      row.appendChild(dt);
+      row.appendChild(dd);
+      campMeta.appendChild(row);
+    });
+  }
+
+  // Bring the two live RO-Crate lines into view inside their own scroll pane (never the page).
+  function centreLive(demo) {
+    var pane = one(".json", demo.root);
+    var line = one(".jl.live", pane);
+    if (!pane || !line || !pane.clientHeight) return;
+    pane.scrollTop = Math.max(0, line.offsetTop - pane.offsetTop - pane.clientHeight / 2 + 40);
+  }
+
+  function select(key) {
+    var demo = demos[key];
+    if (!demo) return;
+    active = demo;
+    keys.forEach(function (k) { k.setAttribute("aria-pressed", String(k.getAttribute("data-demo") === key)); });
+    Object.keys(demos).forEach(function (name) { demos[name].root.hidden = name !== key; });
+    showMeta(demo);
+    announce(demo, true);
+    centreLive(demo);
+  }
+
+  all(".demo").forEach(function (root) {
+    var demo = {
+      root: root,
+      file: root.getAttribute("data-file"),
+      meta: JSON.parse(root.getAttribute("data-meta")),
+      others: Number(root.getAttribute("data-others")) || 0,
+      total: Number(root.getAttribute("data-total")) || 1,
+      leaks: all(".leak", root),
+      toggle: one(".toggle", root),
+      box: one(".signoff input", root),
+      done: 0,
+      timers: [],
+    };
+    demos[root.getAttribute("data-demo")] = demo;
+
+    function tally() {
+      var red = demo.leaks.filter(function (leak) { return leak.classList.contains("is-red"); });
+      demo.done = red.length;
+      all("[data-count]", root).forEach(function (cell) {
+        var kind = cell.getAttribute("data-count");
+        var n = red.filter(function (leak) { return leak.getAttribute("data-kind") === kind; }).length;
+        cell.textContent = n;
+        cell.classList.toggle("is-hit", n > 0);
+      });
+      announce(demo, false);
+    }
+
+    // Blocks the spans out one after another, so the audit counts tick up as each one goes.
+    function setRedacted(on) {
+      demo.timers.forEach(clearTimeout);
+      demo.timers = [];
+      root.classList.toggle("is-redacted", on);
+      one("span", demo.toggle).textContent = on ? "Show raw transcript" : "Apply local redactor";
+      demo.toggle.setAttribute("aria-pressed", String(on));
+      demo.leaks.forEach(function (leak, i) {
+        var flip = function () {
+          leak.textContent = leak.getAttribute(on ? "data-red" : "data-raw");
+          leak.classList.toggle("is-red", on);
+          tally();
+        };
+        if (on && !still.matches) demo.timers.push(setTimeout(flip, i * 120)); else flip();
+      });
+      tally();
+    }
+
+    function setVerified(on, flash) {
+      var signed = demo.others + (on ? 1 : 0);
+      root.classList.toggle("is-verified", on);
+      all("[data-live]", root).forEach(function (node) {
+        var what = node.getAttribute("data-live");
+        if (what === "status") node.textContent = on ? "CompletedActionStatus" : "PotentialActionStatus";
+        if (what === "verified") node.textContent = on ? "true" : "false";
+        if (what === "count") node.textContent = signed;
+        node.classList.toggle("on", on);
+      });
+      all("[data-live-box]", root).forEach(function (row) {
+        var full = signed >= demo.total;
+        row.classList.toggle("is-on", full);
+        one(".ck-state", row).textContent = full ? "Done: " : "Open: ";
+      });
+      announce(demo, flash);
+      if (!flash) return;
+      centreLive(demo);
+      all(".jl.live", root).forEach(function (row) {
+        row.classList.remove("flash");
+        void row.offsetWidth;
+        row.classList.add("flash");
+      });
+    }
+
+    demo.toggle.addEventListener("click", function () { setRedacted(!root.classList.contains("is-redacted")); });
+    demo.box.addEventListener("change", function () { setVerified(demo.box.checked, true); });
+    setVerified(demo.box.checked, false);
+  });
+
+  keys.forEach(function (key) {
+    key.addEventListener("click", function () { select(key.getAttribute("data-demo")); });
+  });
+  if (keys.length) select(keys[0].getAttribute("data-demo"));
+
+  // ---------- Hero figure ----------
+  var cv = $("heroMesh");
+  var box = $("heroObj");
+  if (!cv || !cv.getContext || !box) return;
+  var hero = cv.parentElement;
+  var headOut = one(".hl-out", hero);
+  var ctx = cv.getContext("2d");
+  var INK = "17,19,21";
+  var PAPER = "#F3F4F1";
+  var VERM = "#E8371F";
+  var W = 0, H = 0;
+  var ROWS = 50;
+  var CAM_Y = 3;
+  var raf = 0, last = 0, onScreen = true, t0 = 0;
+
+  // Commit prism: a record cube nested in a repository cube, threaded on a commit line.
+  // P holds the points, B the structure (drawn heavier), E the detail, N the commit nodes.
+  var PRISM = __PRISM__;
+
+  // Registration crosses above the horizon: fixed positions, as fractions of the hero
+  var MARKS = [
+    [0.06, 0.2, 0], [0.16, 0.34, 0], [0.24, 0.12, 0], [0.33, 0.3, 1], [0.41, 0.08, 0], [0.47, 0.25, 0],
+    [0.52, 0.14, 0], [0.585, 0.33, 0], [0.63, 0.06, 0], [0.705, 0.42, 1], [0.93, 0.5, 0], [0.975, 0.3, 0],
+  ];
+
+  function ground(x, z, t) {
+    return (
+      0.62 * Math.sin(x * 0.21 + t * 0.34) * Math.cos(z * 0.16 - t * 0.26) +
+      0.4 * Math.sin(x * 0.09 - z * 0.11 + t * 0.17) +
+      0.95 * Math.sin(z * 0.07 + 1.3 + t * 0.05) * Math.cos(x * 0.045)
+    );
+  }
+
+  function drawMesh(t) {
+    var wf = Math.max(W, 900);
+    var f = wf * 0.9;
+    var hz = H * 0.43;
+    var zn = (f * CAM_Y) / ((H - hz) * 1.2);
+    var zr = Math.pow(11, 1 / ROWS);
+    var dx = (0.1 * zn) / 0.9;
+    var half = Math.ceil(((zn * 11 * (W / 2)) / f) / dx) + 2;
+    var cols = half * 2 + 1;
+    var prev = null;
+    var z = zn;
+    ctx.lineWidth = 1;
+    for (var k = 0; k <= ROWS; k++) {
+      var u = k / ROWS;
+      var s = f / z;
+      var row = new Float32Array(cols * 2);
+      for (var c = 0; c < cols; c++) {
+        var x = (c - half + 0.5) * dx;
+        row[c * 2] = W / 2 + s * x;
+        row[c * 2 + 1] = hz + s * (CAM_Y - ground(x, z, t));
+      }
+      var a = 0.27 * Math.pow(1 - u, 0.75) * (0.6 + 0.4 * Math.min(1, u * 5));
+      if (a > 0.004) {
+        ctx.strokeStyle = "rgba(" + INK + "," + a.toFixed(3) + ")";
+        ctx.beginPath();
+        ctx.moveTo(row[0], row[1]);
+        for (var i = 1; i < cols; i++) ctx.lineTo(row[i * 2], row[i * 2 + 1]);
+        if (prev) {
+          for (var j = 0; j < cols; j++) {
+            var px = prev[j * 2], qx = row[j * 2];
+            if ((px < -40 && qx < -40) || (px > W + 40 && qx > W + 40)) continue;
+            ctx.moveTo(px, prev[j * 2 + 1]);
+            ctx.lineTo(qx, row[j * 2 + 1]);
+          }
+        }
+        ctx.stroke();
+      }
+      prev = row;
+      z *= zr;
+    }
+  }
+
+  function drawMarks() {
+    ctx.lineWidth = 1;
+    for (var i = 0; i < MARKS.length; i++) {
+      var m = MARKS[i];
+      var x = Math.round(m[0] * W) + 0.5, y = Math.round(m[1] * H) + 0.5, r = m[2] ? 4.5 : 3;
+      ctx.strokeStyle = m[2] ? VERM : "rgba(" + INK + ",0.55)";
+      ctx.beginPath();
+      ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y + r);
+      ctx.moveTo(x + r, y - r); ctx.lineTo(x - r, y + r);
+      ctx.stroke();
+    }
+  }
+
+  function rot(v, ry, rx, rz) {
+    var x = v[0], y = v[1], z = v[2];
+    var c = Math.cos(ry), s = Math.sin(ry);
+    var x1 = x * c + z * s, z1 = -x * s + z * c;
+    c = Math.cos(rx); s = Math.sin(rx);
+    var y2 = y * c - z1 * s, z2 = y * s + z1 * c;
+    c = Math.cos(rz); s = Math.sin(rz);
+    return [x1 * c - y2 * s, x1 * s + y2 * c, z2];
+  }
+
+  // A calibrated telemetry ring: two concentric circles joined by 72 ticks
+  function track(cx, cy, u, r, rx, rz, spin, color, alpha) {
+    var N = 120, i, a, v;
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    [r, r * 1.05].forEach(function (rr) {
+      for (i = 0; i <= N; i++) {
+        a = (i / N) * Math.PI * 2;
+        v = rot([Math.cos(a) * rr, 0, Math.sin(a) * rr], 0, rx, rz);
+        if (i) ctx.lineTo(cx + v[0] * u, cy + v[1] * u); else ctx.moveTo(cx + v[0] * u, cy + v[1] * u);
+      }
+    });
+    for (i = 0; i < 72; i++) {
+      a = (i / 72) * Math.PI * 2 + spin;
+      v = rot([Math.cos(a) * r, 0, Math.sin(a) * r], 0, rx, rz);
+      ctx.moveTo(cx + v[0] * u, cy + v[1] * u);
+      v = rot([Math.cos(a) * r * 1.05, 0, Math.sin(a) * r * 1.05], 0, rx, rz);
+      ctx.lineTo(cx + v[0] * u, cy + v[1] * u);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  function drawFigure(t) {
+    var hr = hero.getBoundingClientRect();
+    var br = box.getBoundingClientRect();
+    var ox = br.left - hr.left, oy = br.top - hr.top, ow = br.width, oh = br.height;
+    if (ow < 40 || oh < 40) return;
+    var s = Math.min(ow, oh * 1.22);
+    var wide = ow > 420;
+
+    // flat disc, upper right
+    var dr = s * (wide ? 0.215 : 0.25);
+    var dcx = ox + ow - dr - (wide ? ow * 0.02 : 0), dcy = oy + dr + (wide ? oh * 0.04 : 0);
+    ctx.fillStyle = VERM;
+    ctx.beginPath();
+    ctx.arc(dcx, dcy, dr, 0, Math.PI * 2);
+    ctx.fill();
+
+    var u = s * (wide ? 0.074 : 0.083);
+    var cx = ox + ow * (wide ? 0.52 : 0.36), cy = oy + oh * (wide ? 0.46 : 0.48);
+    // keep the rings from running far under the hollow headline line when the two share a row
+    var ringR = 4.15 * 1.05 * u;
+    if (headOut && getComputedStyle(box).position === "absolute") {
+      var hl = headOut.getBoundingClientRect();
+      if (hl.bottom - hr.top > cy - ringR) cx = Math.min(ox + ow - ringR - 4, Math.max(cx, hl.right - hr.left + ringR * 0.62));
+    }
+
+    track(cx, cy, u, 3.55, 1.22, -0.34, t * 0.11, VERM, 0.95);
+    track(cx, cy, u, 4.15, 1.05, 0.42, -t * 0.08, "rgb(" + INK + ")", 0.85);
+
+    // marker riding the ink ring
+    var ma = t * 0.32;
+    var mv = rot([Math.cos(ma) * 4.25, 0, Math.sin(ma) * 4.25], 0, 1.05, 0.42);
+    ctx.fillStyle = "rgb(" + INK + ")";
+    ctx.beginPath();
+    ctx.arc(cx + mv[0] * u, cy + mv[1] * u, wide ? 5 : 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // commit prism: a slow, steady yaw
+    var ry = t * 0.2;
+    var pts = PRISM.P.map(function (v) {
+      var q = rot(v, ry, 0.36, 0.27);
+      var k = 1 + q[2] * 0.03;
+      return [cx + q[0] * u * k, cy - q[1] * u * k];
+    });
+    ctx.strokeStyle = "rgb(" + INK + ")";
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    [[PRISM.E, wide ? 1 : 0.8], [PRISM.B, wide ? 1.7 : 1.25]].forEach(function (set) {
+      ctx.lineWidth = set[1];
+      ctx.beginPath();
+      for (var i = 0; i < set[0].length; i++) {
+        var a = pts[set[0][i][0]], b = pts[set[0][i][1]];
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+      }
+      ctx.stroke();
+    });
+    // commit nodes on the line: parent and child open, this commit solid
+    ctx.lineWidth = wide ? 1.7 : 1.25;
+    PRISM.N.forEach(function (n) {
+      var p = pts[n[0]];
+      ctx.fillStyle = n[1] ? "rgb(" + INK + ")" : PAPER;
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], u * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+  }
+
+  function frame(now) {
+    var t = still.matches ? 14 : (now - t0) / 1000 + 14;
+    ctx.clearRect(0, 0, W, H);
+    drawMesh(t);
+    drawMarks();
+    drawFigure(t);
+  }
+
+  function loop(now) {
+    raf = 0;
+    if (!onScreen || document.hidden || still.matches) return;
+    if (now - last >= 32) {
+      last = now;
+      frame(now);
+    }
+    raf = requestAnimationFrame(loop);
+  }
+
+  function start() {
+    if (!raf && onScreen && !document.hidden && !still.matches) raf = requestAnimationFrame(loop);
+  }
+
+  function resize() {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = hero.clientWidth;
+    H = hero.clientHeight;
+    cv.width = Math.round(W * dpr);
+    cv.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    frame(performance.now());
+  }
+
+  t0 = performance.now();
+  resize();
+  if ("ResizeObserver" in window) new ResizeObserver(resize).observe(hero);
+  else window.addEventListener("resize", resize);
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(function (entries) {
+      onScreen = entries[0].isIntersecting;
+      start();
+    }).observe(hero);
+  }
+  document.addEventListener("visibilitychange", start);
+  if (still.addEventListener) still.addEventListener("change", function () { frame(performance.now()); start(); });
+  start();
+})();
