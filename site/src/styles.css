@@ -1780,12 +1780,15 @@ code {
 .film-frame {
   position: relative;
   overflow: visible;
-  padding: clamp(14px, 2.6vw, 44px);
+  padding: clamp(14px, 2vw, 28px) clamp(14px, 2.6vw, 44px);
   background: var(--ink);
 }
 
 .deck {
   position: relative;
+  width: 100%;
+  max-width: min(100%, 1180px, max(320px, calc((100svh - var(--bar-h) - 196px) * 16 / 9)));
+  margin: 0 auto;
 }
 
 .deck-viewport {
@@ -2451,6 +2454,7 @@ code {
   .steps li:nth-child(3) .step-btn { padding-top: 9px; }
   .steps li { font-size: 15px; }
   .step-btn { gap: 10px; }
+  .deck { max-width: 100%; }
   .deck-tip { max-width: 240px; }
 
   .obj { grid-template-columns: 34px minmax(0, 1fr); gap: 8px 10px; margin: 0; padding-left: 0; padding-right: 0; }
