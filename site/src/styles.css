@@ -1714,6 +1714,62 @@ code {
 .pcell-fig .fill-ink { fill: var(--ink); }
 .pcell-fig .tick { stroke: var(--ink); stroke-width: 1.6; }
 
+/* Pipeline motion. Each figure is complete at rest, so the animations only add a
+   slow signal on top. Periods differ (9s, 7s, 8s) so the cells never move in step. */
+.pcell-fig .bead path {
+  stroke: var(--verm);
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 300;
+  opacity: 0;
+  animation: pfig-bead 9s ease infinite;
+}
+
+/* A / Capture: one bead per source, in turn, settling in the post-commit node */
+.pfig-capture .bead .b2 { animation-delay: 3s; }
+.pfig-capture .bead .b3 { animation-delay: 6s; }
+
+/* B / Redact: each raw span crosses the scrubber line and docks as an ink bar */
+.pcell-fig .chip { animation: pfig-chip-a 7s ease infinite; }
+.pcell-fig .chip.c2 { animation-name: pfig-chip-b; }
+
+/* C / Archive: the sign-off tick is inked, then the signal runs to ACTION, then APP and CODE */
+.pcell-fig .tick {
+  stroke-dasharray: 1 1.5;
+  animation: pfig-sign 8s ease infinite;
+}
+
+.pfig-archive .bead path { animation-duration: 8s; animation-delay: 1.5s; }
+.pfig-archive .bead .b2 { animation-delay: 3.9s; }
+
+@keyframes pfig-bead {
+  0% { stroke-dashoffset: 0; opacity: 0; }
+  3% { stroke-dashoffset: 0; opacity: 1; animation-timing-function: cubic-bezier(0.45, 0, 0.15, 1); }
+  25%, 30% { stroke-dashoffset: -99.8; opacity: 1; }
+  33%, 100% { stroke-dashoffset: -99.8; opacity: 0; }
+}
+
+@keyframes pfig-chip-a {
+  0%, 6% { transform: translateX(-131px); opacity: 1; animation-timing-function: cubic-bezier(0.45, 0, 0.15, 1); }
+  36%, 90% { transform: translateX(0); opacity: 1; }
+  97% { transform: translateX(0); opacity: 0; animation-timing-function: step-end; }
+  100% { transform: translateX(-131px); opacity: 1; }
+}
+
+@keyframes pfig-chip-b {
+  0%, 40% { transform: translateX(-131px); opacity: 1; animation-timing-function: cubic-bezier(0.45, 0, 0.15, 1); }
+  70%, 90% { transform: translateX(0); opacity: 1; }
+  97% { transform: translateX(0); opacity: 0; animation-timing-function: step-end; }
+  100% { transform: translateX(-131px); opacity: 1; }
+}
+
+@keyframes pfig-sign {
+  0%, 4% { stroke-dashoffset: 1.02; opacity: 1; animation-timing-function: cubic-bezier(0.5, 0, 0.2, 1); }
+  16%, 92% { stroke-dashoffset: 0; opacity: 1; }
+  98% { stroke-dashoffset: 0; opacity: 0; animation-timing-function: step-end; }
+  100% { stroke-dashoffset: 1.02; opacity: 1; }
+}
+
 .pcell-fig .lbl text {
   font-family: var(--font-mono);
   font-stretch: 80%;
@@ -2673,4 +2729,6 @@ code {
   .dial g.sweep,
   .base-disc.is-bounce,
   .base-disc.is-hop { animation: none !important; }
+  /* Pipeline figures hold their complete resting state: beads hidden, chips docked, tick inked */
+  .pcell-fig svg * { animation: none !important; }
 }

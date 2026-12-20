@@ -827,15 +827,22 @@ def roadmap_html(schedule, deliverables, period):
 
 
 # Blueprint diagrams for the three pipeline cells, on a 240 x 110 grid.
-FIG_CAPTURE = """<svg viewBox="0 0 240 110" fill="none">
+# Motion lives in styles.css (.pcell-fig): every figure is complete without it.
+# Beads are short round dashes on a pathLength="100" copy of a track.
+FIG_CAPTURE = """<svg class="pfig-capture" viewBox="0 0 240 110" fill="none">
 <g class="ln">
 <rect x="6.5" y="8.5" width="52" height="26" /><rect x="6.5" y="42.5" width="52" height="26" /><rect x="6.5" y="76.5" width="52" height="26" />
-<path d="M58.5 21.5H92.5V55.5H116M58.5 55.5H116M58.5 89.5H92.5V55.5" />
+<path d="M58.5 21.5H92.5V55.5H116M58.5 55.5H116M58.5 89.5H92.5V55.5M122 55.5H131" />
 <path d="M138.5 10V100" />
 <path d="M138.5 30.5H178M138.5 55.5H178M138.5 80.5H178" class="dash thin" />
 <circle cx="138.5" cy="30.5" r="6" class="node" /><circle cx="138.5" cy="80.5" r="6" class="node" />
 </g>
 <circle cx="138.5" cy="55.5" r="7.5" class="fill-ink" />
+<g class="bead">
+<path pathLength="100" d="M58.5 21.5H92.5V55.5H138.5" />
+<path pathLength="100" d="M58.5 55.5H138.5" class="b2" />
+<path pathLength="100" d="M58.5 89.5H92.5V55.5H138.5" class="b3" />
+</g>
 <rect x="114" y="51.5" width="8" height="8" class="fill" />
 <g class="lbl">
 <text x="32.5" y="25">.jsonl</text><text x="32.5" y="59">.json</text><text x="32.5" y="93">.md</text>
@@ -843,19 +850,27 @@ FIG_CAPTURE = """<svg viewBox="0 0 240 110" fill="none">
 </g>
 </svg>"""
 
-FIG_REDACT = """<svg viewBox="0 0 240 110" fill="none">
+# The two chips rest on the right sheet. In motion they leave the raw spans and
+# cross the scrubber line at x 112.5: vermilion is clipped before it, ink after it.
+FIG_REDACT = """<svg class="pfig-redact" viewBox="0 0 240 110" fill="none">
+<defs>
+<clipPath id="pfig-raw"><rect width="112.5" height="110" /></clipPath>
+<clipPath id="pfig-ink"><rect x="112.5" width="127.5" height="110" /></clipPath>
+</defs>
 <g class="ln">
 <rect x="6.5" y="8.5" width="96" height="94" /><rect x="137.5" y="8.5" width="96" height="94" />
 <path d="M16 24.5H92M16 38.5H44M72 38.5H92M16 52.5H92M16 66.5H30M62 66.5H92M16 80.5H92M16 94.5H58" class="thin" />
 <path d="M147 24.5H223M147 38.5H175M203 38.5H223M147 52.5H223M147 66.5H161M193 66.5H223M147 80.5H223M147 94.5H189" class="thin" />
 <path d="M102.5 55.5H128M122 49.5L128 55.5L122 61.5" />
+<path d="M112.5 8.5V102.5" class="dash thin" />
 </g>
 <rect x="46" y="34" width="24" height="9" class="fill" /><rect x="32" y="62" width="28" height="9" class="fill" />
-<rect x="177" y="34" width="24" height="9" class="fill-ink" /><rect x="163" y="62" width="28" height="9" class="fill-ink" />
+<g clip-path="url(#pfig-raw)"><rect x="177" y="34" width="24" height="9" class="fill chip" /><rect x="163" y="62" width="28" height="9" class="fill chip c2" /></g>
+<g clip-path="url(#pfig-ink)"><rect x="177" y="34" width="24" height="9" class="fill-ink chip" /><rect x="163" y="62" width="28" height="9" class="fill-ink chip c2" /></g>
 <g class="lbl"><text x="54.5" y="6">RAW</text><text x="185.5" y="6">COMMITTED</text></g>
 </svg>"""
 
-FIG_ARCHIVE = """<svg viewBox="0 0 240 110" fill="none">
+FIG_ARCHIVE = """<svg class="pfig-archive" viewBox="0 0 240 110" fill="none">
 <g class="ln">
 <rect x="6.5" y="8.5" width="92" height="94" />
 <path d="M16 22.5H66M16 34.5H88M16 46.5H88M16 58.5H74M16 70.5H88" class="thin" />
@@ -865,8 +880,13 @@ FIG_ARCHIVE = """<svg viewBox="0 0 240 110" fill="none">
 <path d="M180.5 55.5H192.5V21.5H202M192.5 55.5V89.5H202" />
 <rect x="202.5" y="10.5" width="31" height="22" /><rect x="202.5" y="78.5" width="31" height="22" />
 </g>
+<g class="bead">
+<path pathLength="100" d="M98.5 55.5H134" />
+<path pathLength="100" d="M180.5 55.5H192.5V21.5H202.5" class="b2" />
+<path pathLength="100" d="M180.5 55.5H192.5V89.5H202.5" class="b2" />
+</g>
 <rect x="130" y="51.5" width="8" height="8" class="fill" />
-<path d="M18.5 87.5L21 90L25 84.5" class="tick" />
+<path pathLength="1" d="M18.5 87.5L21 90L25 84.5" class="tick" />
 <g class="lbl"><text x="158.5" y="59">ACTION</text><text x="218" y="25">APP</text><text x="218" y="93">CODE</text><text x="52.5" y="6">PROVENANCE.md</text><text x="170" y="6">RO-CRATE 1.1</text></g>
 </svg>"""
 
