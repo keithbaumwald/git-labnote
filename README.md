@@ -2,7 +2,7 @@
 
 Local-first AI decision and prompt provenance lab notebook for research software repositories.
 
-Live interactive demo and 50-second walkthrough: [git-labnote.org](https://git-labnote.org) | [5-page proposal PDF](https://git-labnote.org/proposal.pdf).
+Live demo and interactive walkthrough: [git-labnote.org](https://git-labnote.org) | [5-page proposal PDF](https://git-labnote.org/proposal.pdf).
 
 When an AI coding agent writes analysis code, the prompts, chosen methods, and rejected alternatives vanish as soon as the chat window closes. `git-labnote` turns local agent session transcripts into three clean, privacy-scrubbed artifacts inside your repository:
 

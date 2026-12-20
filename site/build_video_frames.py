@@ -1,4 +1,4 @@
-"""Build the nine captioned slides for the 50-second walkthrough, and the video itself.
+"""Build the nine captioned slides for the interactive walkthrough, and the video itself.
 
     python3 build_video_frames.py            slides, frames, dist/demo.mp4, dist/demo-poster.png
     python3 build_video_frames.py --slides   slides only
@@ -30,7 +30,7 @@ OUT = site.SITE / ".video_frames"
 PLANTED = "bob@secret.org"
 KIND_LABELS = {"secrets": "secret", "emails": "email", "paths": "home path", "ips": "IP address", "custom": "custom pattern"}
 DARK = {2, 4, 6, 8}  # slides set in the inspection well
-SECONDS = [3.0, 5.5, 6.0, 6.0, 6.0, 5.5, 6.5, 5.5, 4.5]  # 48.5 seconds in all
+SECONDS = [4.5, 7.5, 9.0, 9.0, 6.5, 7.5, 10.5, 9.0, 5.0]  # 68.5 seconds in all
 FADE = 0.4
 
 CSS = """
@@ -91,7 +91,7 @@ code{font-size:.86em}
 .found .n{font:900 150px/.8 var(--font-ui);letter-spacing:-.04em;color:var(--post-lit)}
 .found .n+div{margin:16px 0 16px;font:700 20px/1.25 var(--font-ui);letter-spacing:-.01em}
 .found ol{border-top:2px solid var(--well-ink)}
-.found li{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px;padding:9px 0;border-bottom:1px solid var(--well-rule);font:500 13.5px/1.4 var(--font-mono);font-stretch:82%}
+.found li{display:grid;grid-template-columns:108px minmax(0,1fr);gap:12px;padding:9px 10px;border-bottom:1px solid var(--well-rule);font:500 13.5px/1.4 var(--font-mono);font-stretch:82%}
 .found li span:first-child{color:var(--well-muted);text-transform:uppercase;letter-spacing:.06em;font-size:11.5px;line-height:1.7}
 .found li span:last-child{color:var(--post-lit);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
@@ -108,8 +108,19 @@ code{font-size:.86em}
 .facts div{padding-top:12px;border-top:2px solid var(--ink)}
 .facts b{display:block;margin-top:6px;font:900 44px/1 var(--font-ui);letter-spacing:-.03em}
 
+/* 4 and 8: shared action bar */
+.act-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px;padding:7px 10px 7px 18px;background:var(--well-2);border:1px solid var(--well-rule)}
+.act-cmd{font:500 12.5px/1.3 var(--font-mono);font-stretch:80%;letter-spacing:.06em;color:var(--well-muted)}
+.act-cmd b{font-weight:600;color:var(--well-ink)}
+.act-btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;width:256px;flex:none;height:34px;padding:0 14px;border:0;background:var(--verm);color:#FEFDFA;font:700 12px/1 var(--font-mono);font-stretch:84%;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;transition:background-color .22s ease,transform .14s ease,box-shadow .22s ease}
+.act-btn .ic-ok{display:none}
+.act-btn.is-done{background:var(--pass)}
+.act-btn.is-done .ic-run{display:none}
+.act-btn.is-done .ic-ok{display:block}
+.act-ic{display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;flex:none}
+
 /* 4: before and after the redactor */
-.arrow{align-self:center;width:44px}
+.arrow{align-self:center;width:44px;color:#ECE8DE}
 .tally{display:grid;grid-template-columns:repeat(5,1fr);margin-top:20px;border-top:1px solid var(--well-rule);border-bottom:1px solid var(--well-rule)}
 .tally div{padding:11px 0 12px 20px;border-left:1px solid var(--well-rule)}
 .tally div:first-child{border-left:0;padding-left:0}
@@ -134,26 +145,32 @@ code{font-size:.86em}
 .prov .more{margin-top:6px;padding-left:17px;color:#6C675E}
 .tick{display:flex;align-items:center;gap:14px;margin-top:14px;padding:13px 16px;background:#1D1B17;color:#FEFDFA;font:700 17px/1.3 var(--font-ui)}
 .box{width:24px;height:24px;flex:none;border:2px solid #FEFDFA}
-.disc{padding:24px 30px 28px;font:400 22.5px/1.5 var(--font-report)}
-.side{display:flex;flex-direction:column;gap:18px;min-width:0}
-.cff{padding:15px 18px;font:400 13.5px/1.62 var(--font-mono);font-stretch:82%;white-space:pre-wrap;overflow-wrap:anywhere}
-.checks{padding:14px 18px 16px;display:grid;gap:8px;font:400 13px/1.4 var(--font-mono);font-stretch:82%}
+.disc{padding:20px 26px 22px;font:400 20.5px/1.48 var(--font-report)}
+.side{display:flex;flex-direction:column;gap:14px;min-width:0}
+.cff{padding:13px 16px;font:400 13px/1.55 var(--font-mono);font-stretch:82%;white-space:pre-wrap;overflow-wrap:anywhere}
+.checks{padding:12px 16px 14px;display:grid;gap:7px;font:400 13px/1.4 var(--font-mono);font-stretch:82%}
 .checks li{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:center}
 .checks li span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .checks i{width:12px;height:12px;border:1.5px solid var(--well-muted)}
 .checks .is-on i{border-color:var(--pass-lit);background:var(--pass-lit)}
 
 /* 6: the RO-Crate record */
-.json{padding:16px 20px 18px;font:400 15px/1.6 var(--font-mono);font-stretch:82%}
-.jl{padding-left:calc(var(--i)*2ch);overflow-wrap:anywhere}
+.json{padding:14px 0 16px;font:400 15px/1.58 var(--font-mono);font-stretch:82%}
+.jl{padding:1px 20px 1px calc(20px + var(--i)*2ch);overflow-wrap:anywhere;transition:background-color .24s ease,box-shadow .24s ease}
 .jk{color:var(--pre-lit)}.jk.kw{color:var(--well-ink);font-weight:600}.js{color:var(--well-ink)}.jp{color:var(--well-muted)}
 .graph{display:flex;flex-direction:column;justify-content:center}
-.node{padding:13px 18px 14px;background:var(--well-2);box-shadow:inset 3px 0 0 var(--well-muted)}
+.node{padding:11px 16px 12px;background:var(--well-2);box-shadow:inset 3px 0 0 var(--well-muted);transition:background-color .26s ease,box-shadow .26s ease,opacity .32s ease,transform .32s cubic-bezier(.22,1,.36,1)}
 .node.main{box-shadow:inset 3px 0 0 var(--std-lit)}
-.node b{display:block;font:600 18px/1.3 var(--font-mono);font-stretch:82%;color:var(--pre-lit)}
-.node span{display:block;margin-top:3px;font-size:16px;line-height:1.4;overflow-wrap:anywhere}
-.link{display:flex;align-items:center;gap:12px;height:36px;margin-left:30px;padding-left:16px;border-left:2px solid var(--well-ink);font:500 12px/1 var(--font-mono);font-stretch:80%;letter-spacing:.08em;text-transform:uppercase;color:var(--well-muted)}
-.zenodo{margin-top:18px;padding-top:13px;border-top:2px solid var(--well-ink);font:700 18px/1.4 var(--font-ui)}
+.node-role{margin-bottom:3px;font:500 11px/1.3 var(--font-mono);font-stretch:80%;letter-spacing:.08em;text-transform:uppercase;color:var(--well-muted)}
+.node.main .node-role{color:var(--std-lit)}
+.node b{display:block;font:600 17.5px/1.3 var(--font-mono);font-stretch:82%;color:var(--pre-lit)}
+.node span{display:block;margin-top:2px;font-size:15.5px;line-height:1.38;overflow-wrap:anywhere}
+.branches{position:relative;margin-left:20px;padding:14px 0 0 24px;display:flex;flex-direction:column;gap:14px}
+.branch{position:relative;transition:opacity .32s ease,transform .32s cubic-bezier(.22,1,.36,1)}
+.branch::before{content:"";position:absolute;left:-24px;top:-14px;bottom:-14px;width:2px;background:var(--well-rule);transition:background-color .24s ease}
+.branch:last-child::before{bottom:50%}
+.branch::after{content:"";position:absolute;left:-24px;top:50%;width:24px;height:2px;margin-top:-1px;background:var(--well-rule);transition:background-color .24s ease}
+.zenodo{margin-top:16px;padding-top:12px;border-top:2px solid var(--well-ink);font:700 17.5px/1.35 var(--font-ui);transition:opacity .32s ease,transform .32s cubic-bezier(.22,1,.36,1)}
 .zenodo span{display:block;margin-top:2px;font:400 13px/1.5 var(--font-mono);font-stretch:82%;color:var(--well-muted)}
 
 /* 9: the close */
@@ -164,7 +181,23 @@ code{font-size:.86em}
 .end dd{padding:11px 0 12px;border-bottom:1px solid var(--rule);font:800 21px/1.4 var(--font-ui);letter-spacing:-.012em}
 """
 
-ARROW = '<svg class="arrow" viewBox="0 0 44 20" aria-hidden="true"><path d="M0 10h40M31 2l9 8-9 8" fill="none" stroke="#ECE8DE" stroke-width="2.2"/></svg>'
+ARROW = '<svg class="arrow" viewBox="0 0 44 20" aria-hidden="true"><path d="M0 10h40M31 2l9 8-9 8" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>'
+ACT_ICONS = (
+    '<span class="act-ic" aria-hidden="true">'
+    '<svg class="ic-run" width="11" height="11" viewBox="0 0 12 12" fill="currentColor"><path d="M2.5 1.5L10.5 6L2.5 10.5Z"/></svg>'
+    '<svg class="ic-ok" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><path d="M2 6.5L4.8 9.2L10 3"/></svg>'
+    '</span>'
+)
+
+
+def action_bar(cmd, note, idle, run, done):
+    return (
+        f'<div class="act-bar">'
+        f'<span class="act-cmd"><b>{site.esc(cmd)}</b> · {site.esc(note)}</span>'
+        f'<button type="button" class="act-btn is-done" data-idle="{site.esc(idle)}" data-run="{site.esc(run)}" data-done="{site.esc(done)}">'
+        f'{ACT_ICONS}<span class="act-lbl">{site.esc(done)}</span>'
+        f'</button></div>'
+    )
 
 
 def run_verify(repo):
@@ -226,7 +259,7 @@ def terminal(title, note, lines):
 def action_json(action):
     """The CreateAction entity, with one-key references kept on one line."""
     keys = ["@id", "@type", "name", "startTime", "endTime", "actionStatus", "instrument", "result"]
-    lines = [(0, '<span class="jp">{</span>')]
+    lines = [(0, '<span class="jp">{</span>', "")]
 
     def scalar(value):
         return f'<span class="js">{site.esc(json.dumps(value))}</span>'
@@ -239,15 +272,19 @@ def action_json(action):
         comma = '<span class="jp">,</span>' if n < len(present) - 1 else ""
         head = f'<span class="jk{" kw" if key.startswith("@") else ""}">"{key}"</span><span class="jp">: </span>'
         value = action[key]
+        part = "root" if key in ("@id", "@type", "name") else key if key in ("instrument", "result") else ""
         if isinstance(value, list):
-            lines.append((1, f'{head}<span class="jp">[</span>'))
+            lines.append((1, f'{head}<span class="jp">[</span>', part))
             for m, item in enumerate(value):
-                lines.append((2, ref(item) + ('<span class="jp">,</span>' if m < len(value) - 1 else "")))
-            lines.append((1, f'<span class="jp">]</span>{comma}'))
+                lines.append((2, ref(item) + ('<span class="jp">,</span>' if m < len(value) - 1 else ""), part))
+            lines.append((1, f'<span class="jp">]</span>{comma}', part))
         else:
-            lines.append((1, head + (ref(value) if isinstance(value, dict) else scalar(value)) + comma))
-    lines.append((0, '<span class="jp">}</span>'))
-    return "".join(f'<div class="jl" style="--i:{depth}">{line}</div>' for depth, line in lines)
+            lines.append((1, head + (ref(value) if isinstance(value, dict) else scalar(value)) + comma, part))
+    lines.append((0, '<span class="jp">}</span>', ""))
+    return "".join(
+        f'<div class="jl"{f" data-part={chr(34)}{part}{chr(34)}" if part else ""} style="--i:{depth}">{line}</div>'
+        for depth, line, part in lines
+    )
 
 
 def art(figure=None, crosses=()):
@@ -321,7 +358,8 @@ def slides():
             "Two commands. Zero dependencies, 100% offline. The raw transcript stays on your machine.",
         ),
         (
-            f"""<div class="cols" style="grid-template-columns:minmax(0,1fr) 44px minmax(0,1fr);gap:16px;font-size:17px">
+            action_bar("$ labnote capture", "local redactor", "Run local redactor", f"Redacting {total} items...", f"Redacted {total} items")
+            + f"""<div class="cols" style="grid-template-columns:minmax(0,1fr) 44px minmax(0,1fr);gap:16px;font-size:17px">
 <div class="panel"><div class="panel-head"><span><span class="sq exposed"></span><b>Raw transcript</b></span><span>local only</span></div>{turns_html(d, False)}</div>
 {ARROW}
 <div class="panel"><div class="panel-head"><span><span class="sq clear"></span><b>After the local redactor</b></span><span>safe to commit</span></div>{turns_html(d, True)}</div>
@@ -345,12 +383,12 @@ def slides():
             f"""<div class="cols" style="grid-template-columns:minmax(0,1.32fr) minmax(0,1fr)">
 <div class="panel"><div class="panel-head"><b>ro-crate-metadata.json</b><span>RO-Crate 1.1 JSON-LD</span></div><div class="json">{action_json(action)}</div></div>
 <div class="graph">
-<div class="node main"><b>CreateAction</b><span>{site.esc(action["name"])}</span></div>
-<div class="link">instrument</div>
-<div class="node"><b>SoftwareApplication</b><span>{site.esc(app["name"])}</span></div>
-<div class="link">result</div>
-<div class="node"><b>SoftwareSourceCode</b><span>{site.esc(", ".join(Path(s["name"]).name for s in sources))}</span></div>
-<div class="zenodo">Ready for a Zenodo deposit<span>{len(graph)} linked entities, W3C PROV and Schema.org terms</span></div>
+<div class="node main" data-part="root"><div class="node-role">root record · commit</div><b>CreateAction</b><span>{site.esc(action["name"])}</span></div>
+<div class="branches">
+<div class="branch" data-part="instrument"><div class="node"><div class="node-role">instrument · AI agent used</div><b>SoftwareApplication</b><span>{site.esc(app["name"])}</span></div></div>
+<div class="branch" data-part="result"><div class="node"><div class="node-role">result · code files written</div><b>SoftwareSourceCode</b><span>{site.esc(", ".join(Path(s["name"]).name for s in sources))}</span></div></div>
+</div>
+<div class="zenodo" data-part="zenodo">Ready for a Zenodo deposit<span>{len(graph)} linked entities, W3C PROV and Schema.org terms</span></div>
 </div>
 </div>""",
             "The same record exports as RO-Crate 1.1 JSON-LD, ready to archive on Zenodo.",
@@ -373,8 +411,9 @@ def slides():
             "A CI leak gate fails the build if a secret or an email ever slips into the record.",
         ),
         (
-            f"""<div class="cols" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start">
-<div class="sheet"><div class="prov-hdr" style="margin:0 30px;padding-top:18px"><b>$ labnote disclosure</b><span>methods paragraph</span></div><div class="disc">{site.esc(para)}</div></div>
+            action_bar("$ labnote disclosure", "methods + citation + checklist", "Generate disclosure", "Generating...", "Ready to paste")
+            + f"""<div class="cols" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start">
+<div class="sheet"><div class="prov-hdr" style="margin:0 26px;padding-top:16px"><b>Methods paragraph</b><span>copy to manuscript</span></div><div class="disc">{site.esc(para)}</div></div>
 <div class="side"><div class="panel"><div class="panel-head"><b>CITATION.cff</b><span>snippet</span></div><div class="cff">{site.esc(cff)}</div></div>{checklist}</div>
 </div>""",
             "One command prints the AI disclosure paragraph a journal asks for.",

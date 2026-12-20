@@ -295,8 +295,38 @@
       return id;
     };
 
-    var runTerminal = function (slideEl, speedMs, pauseAfterOutMs, onDone) {
+    var pulse = function (el, cls) {
+      if (!el) return;
+      el.classList.remove(cls);
+      void el.offsetWidth;
+      el.classList.add(cls);
+    };
+
+    var setActBtn = function (btn, state) {
+      if (!btn) return;
+      btn.classList.remove("is-pressing", "is-running", "is-done");
+      var lbl = one(".act-lbl", btn);
+      if (state === "pressing") {
+        btn.classList.add("is-pressing");
+        if (lbl) lbl.textContent = btn.getAttribute("data-idle") || "";
+      } else if (state === "running") {
+        btn.classList.add("is-running");
+        if (lbl) lbl.textContent = btn.getAttribute("data-run") || "";
+      } else if (state === "done") {
+        btn.classList.add("is-done");
+        if (lbl) lbl.textContent = btn.getAttribute("data-done") || "";
+      } else if (lbl) {
+        lbl.textContent = btn.getAttribute("data-idle") || "";
+      }
+    };
+
+    var runTerminal = function (slideEl, opts, onDone) {
       var lines = all(".tline", slideEl);
+      var speedMs = opts.speedMs || 34;
+      var afterCmdMs = opts.afterCmdMs || 300;
+      var afterOutMs = opts.afterOutMs || 1000;
+      var betweenOutMs = opts.betweenOutMs || 360;
+      var startMs = opts.startMs || 450;
       lines.forEach(function (ln) { ln.classList.add("is-wait"); });
       var step = function (i) {
         if (i >= lines.length) {
@@ -310,7 +340,7 @@
           var cmd = one(".cmd", ln);
           var full = (cmd && cmd.getAttribute("data-full")) || "";
           if (!cmd) {
-            later(function () { step(i + 1); }, 180);
+            later(function () { step(i + 1); }, afterCmdMs);
             return;
           }
           var caret = document.createElement("span");
@@ -325,17 +355,17 @@
               later(typeNext, speedMs);
             } else {
               caret.remove();
-              later(function () { step(i + 1); }, 180);
+              later(function () { step(i + 1); }, afterCmdMs);
             }
           };
           typeNext();
         } else {
           ln.classList.remove("is-wait");
           var nextKind = lines[i + 1] ? lines[i + 1].getAttribute("data-kind") : "";
-          later(function () { step(i + 1); }, nextKind === "out" ? 220 : pauseAfterOutMs);
+          later(function () { step(i + 1); }, nextKind === "out" ? betweenOutMs : afterOutMs);
         }
       };
-      later(function () { step(0); }, 200);
+      later(function () { step(0); }, startMs);
     };
 
     var playSlideScene = function (idx) {
@@ -348,36 +378,60 @@
         var leaks = all(".leak", slideEl);
         var rows = all(".found li", slideEl);
         var numEl = one(".found .n", slideEl);
-        leaks.forEach(function (el) { el.classList.add("is-dim"); });
-        rows.forEach(function (el) { el.classList.add("is-wait"); });
+        leaks.forEach(function (el) { el.classList.remove("is-active"); el.classList.add("is-dim"); });
+        rows.forEach(function (el) { el.classList.remove("is-active"); el.classList.add("is-wait"); });
         if (numEl) numEl.textContent = "0";
         leaks.forEach(function (el, i) {
           later(function () {
+            if (i > 0) {
+              leaks[i - 1].classList.remove("is-active");
+              if (rows[i - 1]) rows[i - 1].classList.remove("is-active");
+            }
             el.classList.remove("is-dim");
-            if (rows[i]) rows[i].classList.remove("is-wait");
-            if (numEl) numEl.textContent = String(i + 1);
-          }, 350 + i * 380);
+            el.classList.add("is-active");
+            if (rows[i]) {
+              rows[i].classList.remove("is-wait");
+              rows[i].classList.add("is-active");
+            }
+            if (numEl) {
+              numEl.textContent = String(i + 1);
+              pulse(numEl, "is-bump");
+            }
+          }, 450 + i * 850);
         });
+        later(function () {
+          leaks.forEach(function (el) { el.classList.remove("is-active"); });
+          rows.forEach(function (el) { el.classList.remove("is-active"); });
+        }, 450 + leaks.length * 850);
       } else if (idx === 2) {
         var facts = all(".facts > div", slideEl);
         facts.forEach(function (el) { el.classList.add("is-wait"); });
-        runTerminal(slideEl, 24, 500, function () {
+        runTerminal(slideEl, { speedMs: 40, afterCmdMs: 320, afterOutMs: 1050, betweenOutMs: 450, startMs: 450 }, function () {
           facts.forEach(function (el, i) {
-            later(function () { el.classList.remove("is-wait"); }, i * 140);
+            later(function () { el.classList.remove("is-wait"); }, i * 300);
           });
         });
       } else if (idx === 3) {
+        var btn = one(".act-btn", slideEl);
+        var arrow = one(".arrow", slideEl);
         var panels = all(".panel", slideEl);
+        var leftPanel = panels[0];
         var rightPanel = panels[1];
+        var lLeaks = leftPanel ? all(".leak", leftPanel) : [];
         var rLeaks = rightPanel ? all(".leak", rightPanel) : [];
         var tallyCells = all(".tally > div", slideEl);
         var countByKind = {};
+        setActBtn(btn, "idle");
+        if (arrow) arrow.classList.remove("is-flow", "is-done");
+        if (rightPanel) rightPanel.classList.add("is-pending");
+        lLeaks.forEach(function (lk) { lk.classList.remove("is-active"); });
         tallyCells.forEach(function (cell) {
           var b = one("b", cell);
           var lbl = one(".legend", cell);
           if (b) {
             b.textContent = "0";
             b.classList.add("is-zero");
+            b.classList.remove("is-bump");
           }
           if (lbl && b) countByKind[lbl.textContent.trim().toLowerCase()] = { b: b, n: 0 };
         });
@@ -385,8 +439,16 @@
           lk.textContent = lk.getAttribute("data-raw");
           lk.classList.remove("is-red");
         });
+        later(function () { setActBtn(btn, "pressing"); }, 850);
+        later(function () {
+          setActBtn(btn, "running");
+          if (arrow) arrow.classList.add("is-flow");
+          if (rightPanel) rightPanel.classList.remove("is-pending");
+        }, 1080);
         rLeaks.forEach(function (lk, i) {
           later(function () {
+            lLeaks.forEach(function (ll) { ll.classList.remove("is-active"); });
+            if (lLeaks[i]) lLeaks[i].classList.add("is-active");
             lk.textContent = lk.getAttribute("data-red");
             lk.classList.add("is-red");
             var kind = (lk.getAttribute("data-kind") || "").toLowerCase();
@@ -394,17 +456,88 @@
               countByKind[kind].n += 1;
               countByKind[kind].b.textContent = String(countByKind[kind].n);
               countByKind[kind].b.classList.remove("is-zero");
+              pulse(countByKind[kind].b, "is-bump");
             }
-          }, 550 + i * 420);
+          }, 1350 + i * 780);
         });
+        later(function () {
+          lLeaks.forEach(function (ll) { ll.classList.remove("is-active"); });
+          if (arrow) {
+            arrow.classList.remove("is-flow");
+            arrow.classList.add("is-done");
+          }
+          setActBtn(btn, "done");
+        }, 1350 + rLeaks.length * 780 + 150);
       } else if (idx === 4) {
         var tick = one(".tick", slideEl);
         if (tick) {
           tick.classList.remove("is-ticked");
-          later(function () { tick.classList.add("is-ticked"); }, 1900);
+          later(function () { tick.classList.add("is-ticked"); }, 2100);
         }
+      } else if (idx === 5) {
+        var jLines = all(".jl", slideEl);
+        var rootNode = one('.node[data-part="root"]', slideEl);
+        var instBranch = one('.branch[data-part="instrument"]', slideEl);
+        var resBranch = one('.branch[data-part="result"]', slideEl);
+        var zenodo = one('[data-part="zenodo"]', slideEl);
+        var hiPart = function (part) {
+          jLines.forEach(function (jl) { jl.classList.toggle("is-hi", Boolean(part) && jl.getAttribute("data-part") === part); });
+        };
+        hiPart("");
+        [rootNode, instBranch, resBranch, zenodo].forEach(function (el) {
+          if (el) {
+            el.classList.remove("is-active");
+            el.classList.add("is-wait");
+          }
+        });
+        later(function () {
+          hiPart("root");
+          if (rootNode) {
+            rootNode.classList.remove("is-wait");
+            rootNode.classList.add("is-active");
+          }
+        }, 450);
+        later(function () {
+          if (rootNode) rootNode.classList.remove("is-active");
+          hiPart("instrument");
+          if (instBranch) {
+            instBranch.classList.remove("is-wait");
+            instBranch.classList.add("is-active");
+          }
+        }, 1950);
+        later(function () {
+          if (instBranch) instBranch.classList.remove("is-active");
+          hiPart("result");
+          if (resBranch) {
+            resBranch.classList.remove("is-wait");
+            resBranch.classList.add("is-active");
+          }
+        }, 3450);
+        later(function () {
+          hiPart("");
+          if (resBranch) resBranch.classList.remove("is-active");
+          if (zenodo) zenodo.classList.remove("is-wait");
+        }, 4800);
       } else if (idx === 6) {
-        runTerminal(slideEl, 20, 560, null);
+        runTerminal(slideEl, { speedMs: 34, afterCmdMs: 300, afterOutMs: 1000, betweenOutMs: 360, startMs: 450 }, null);
+      } else if (idx === 7) {
+        var dBtn = one(".act-btn", slideEl);
+        var sheet = one(".sheet", slideEl);
+        var sidePanels = all(".side .panel", slideEl);
+        var checks = all(".checks li", slideEl);
+        setActBtn(dBtn, "idle");
+        if (sheet) sheet.classList.add("is-wait");
+        sidePanels.forEach(function (p) { p.classList.add("is-wait"); });
+        checks.forEach(function (li) { li.classList.add("is-wait"); });
+        later(function () { setActBtn(dBtn, "pressing"); }, 800);
+        later(function () { setActBtn(dBtn, "running"); }, 1030);
+        later(function () { if (sheet) sheet.classList.remove("is-wait"); }, 1250);
+        later(function () { if (sidePanels[0]) sidePanels[0].classList.remove("is-wait"); }, 2450);
+        later(function () { if (sidePanels[1]) sidePanels[1].classList.remove("is-wait"); }, 3400);
+        checks.forEach(function (li, i) {
+          later(function () { li.classList.remove("is-wait"); }, 3650 + i * 320);
+        });
+        later(function () { setActBtn(dBtn, "done"); }, 3650 + checks.length * 320 + 200);
       }
     };
 
@@ -467,6 +600,14 @@
 
     segs.forEach(function (seg, i) {
       seg.addEventListener("click", function () { deckGo(i); deckStart(); });
+    });
+    all(".act-btn", shadow).forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var sl = btn.closest(".slide");
+        if (!sl) return;
+        deckElapsed = 0;
+        playSlideScene(Number(sl.getAttribute("data-slide")));
+      });
     });
     stepBtns.forEach(function (btn, i) {
       btn.addEventListener("click", function () { deckGo(i); deckStart(); });

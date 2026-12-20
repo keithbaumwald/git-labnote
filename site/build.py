@@ -946,6 +946,8 @@ DECK_SHADOW_CSS = """
 @keyframes d-blink{50%{opacity:0}}
 @keyframes d-wipe{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
 @keyframes d-check{from{opacity:0;transform:rotate(-45deg) scale(.6)}to{opacity:1;transform:rotate(-45deg) scale(1)}}
+@keyframes d-pop{0%{transform:scale(1)}45%{transform:scale(1.12)}100%{transform:scale(1)}}
+@keyframes d-nudge{0%,100%{transform:translateX(0)}50%{transform:translateX(6px)}}
 .slide.is-on .big span{animation:d-rise .38s cubic-bezier(.22,1,.36,1) both}
 .slide.is-on .big span:nth-child(2){animation-delay:.08s}
 .slide.is-on .big span:nth-child(3){animation-delay:.2s}
@@ -954,40 +956,48 @@ DECK_SHADOW_CSS = """
 .slide.is-on .end dl{animation:d-rise .42s cubic-bezier(.22,1,.36,1) .48s both}
 .slide[data-slide="1"] .leak{transition:background-color .24s ease,color .24s ease,box-shadow .24s ease}
 .slide[data-slide="1"] .leak.is-dim{background:transparent;color:var(--well-ink);box-shadow:none}
-.slide[data-slide="1"] .found li{transition:opacity .28s ease,transform .28s cubic-bezier(.22,1,.36,1)}
+.slide[data-slide="1"] .leak.is-active{background:var(--verm);color:#FEFDFA;box-shadow:0 0 0 2px var(--verm)}
+.slide[data-slide="1"] .found li{transition:opacity .28s ease,transform .28s cubic-bezier(.22,1,.36,1),background-color .24s ease,box-shadow .24s ease}
 .slide[data-slide="1"] .found li.is-wait{opacity:0;transform:translateX(10px)}
+.slide[data-slide="1"] .found li.is-active{background:rgba(232,55,31,.18);box-shadow:inset 3px 0 0 var(--verm)}
+.slide[data-slide="1"] .found li.is-active span:last-child{color:#FEFDFA}
+.slide[data-slide="1"] .found .n.is-bump{animation:d-pop .24s ease}
+.act-btn.is-pressing{transform:translateY(2px) scale(.96);box-shadow:0 0 0 4px rgba(232,55,31,.38)}
+.act-btn.is-running{background:var(--ink);box-shadow:inset 0 0 0 1.5px var(--verm)}
+.act-btn:hover{filter:brightness(1.06)}
 .tline.is-wait{visibility:hidden}
 .caret{display:inline-block;width:9px;height:1.05em;margin-left:2px;vertical-align:-.14em;background:var(--verm);animation:d-blink .7s steps(2) infinite}
 .facts > div{transition:opacity .32s ease,transform .32s cubic-bezier(.22,1,.36,1)}
 .facts > div.is-wait{opacity:0;transform:translateY(10px)}
+.slide[data-slide="3"] .panel{transition:opacity .3s ease}
+.slide[data-slide="3"] .panel.is-pending{opacity:.42}
+.slide[data-slide="3"] .panel:first-child .leak{transition:background-color .22s ease,color .22s ease,box-shadow .22s ease}
+.slide[data-slide="3"] .panel:first-child .leak.is-active{background:var(--verm);color:#FEFDFA;box-shadow:0 0 0 2px var(--verm)}
+.slide[data-slide="3"] .arrow{color:var(--well-muted);transition:color .24s ease}
+.slide[data-slide="3"] .arrow.is-flow{color:var(--verm);animation:d-nudge .65s ease-in-out infinite}
+.slide[data-slide="3"] .arrow.is-done{color:var(--pass-lit);animation:none}
 .slide[data-slide="3"] .leak.is-red{animation:d-wipe .22s cubic-bezier(.22,1,.36,1) both}
 .slide[data-slide="3"] .tally b{transition:color .2s ease,transform .2s ease}
 .slide[data-slide="3"] .tally b.is-zero{color:var(--well-muted)}
+.slide[data-slide="3"] .tally b.is-bump{animation:d-pop .24s ease}
 .slide[data-slide="4"] .tick{transition:background-color .35s ease}
 .slide[data-slide="4"] .box{position:relative;transition:background-color .24s ease,border-color .24s ease}
 .slide[data-slide="4"] .tick.is-ticked{background:var(--pass)}
 .slide[data-slide="4"] .tick.is-ticked .box{background:#FEFDFA;border-color:#FEFDFA}
 .slide[data-slide="4"] .tick.is-ticked .box::after{content:"";position:absolute;left:4.5px;top:5px;width:11px;height:6px;border-left:2.6px solid var(--pass);border-bottom:2.6px solid var(--pass);transform:rotate(-45deg);animation:d-check .24s cubic-bezier(.22,1,.36,1) both}
-.slide[data-slide="5"].is-on .json{animation:d-rise .4s cubic-bezier(.22,1,.36,1) both}
-.slide[data-slide="5"].is-on .graph > *{animation:d-rise .38s cubic-bezier(.22,1,.36,1) both}
-.slide[data-slide="5"].is-on .graph > :nth-child(1){animation-delay:.35s}
-.slide[data-slide="5"].is-on .graph > :nth-child(2){animation-delay:.7s}
-.slide[data-slide="5"].is-on .graph > :nth-child(3){animation-delay:.85s}
-.slide[data-slide="5"].is-on .graph > :nth-child(4){animation-delay:1.2s}
-.slide[data-slide="5"].is-on .graph > :nth-child(5){animation-delay:1.35s}
-.slide[data-slide="5"].is-on .graph > :nth-child(6){animation-delay:1.75s}
-.slide[data-slide="7"].is-on .sheet{animation:d-rise .4s cubic-bezier(.22,1,.36,1) both}
-.slide[data-slide="7"].is-on .side > :first-child{animation:d-rise .38s cubic-bezier(.22,1,.36,1) .45s both}
-.slide[data-slide="7"].is-on .side > :last-child{animation:d-rise .38s cubic-bezier(.22,1,.36,1) .75s both}
-.slide[data-slide="7"].is-on .checks li{animation:d-rise .28s cubic-bezier(.22,1,.36,1) both}
-.slide[data-slide="7"].is-on .checks li:nth-child(1){animation-delay:.95s}
-.slide[data-slide="7"].is-on .checks li:nth-child(2){animation-delay:1.15s}
-.slide[data-slide="7"].is-on .checks li:nth-child(3){animation-delay:1.35s}
-.slide[data-slide="7"].is-on .checks li:nth-child(4){animation-delay:1.55s}
-.slide[data-slide="7"].is-on .checks li:nth-child(5){animation-delay:1.75s}
+.slide[data-slide="5"] .jl.is-hi{background:rgba(130,178,255,.15);box-shadow:inset 3px 0 0 var(--pre-lit)}
+.slide[data-slide="5"] .jl[data-part="root"].is-hi{background:rgba(255,214,102,.13);box-shadow:inset 3px 0 0 var(--std-lit)}
+.slide[data-slide="5"] .node.is-wait,.slide[data-slide="5"] .branch.is-wait,.slide[data-slide="5"] .zenodo.is-wait{opacity:0;transform:translateY(10px)}
+.slide[data-slide="5"] .node.is-active{background:#23262A;box-shadow:inset 3px 0 0 var(--std-lit)}
+.slide[data-slide="5"] .branch.is-active .node{background:#23262A;box-shadow:inset 3px 0 0 var(--pre-lit)}
+.slide[data-slide="5"] .branch.is-active::before,.slide[data-slide="5"] .branch.is-active::after{background:var(--pre-lit)}
+.slide[data-slide="7"] .sheet,.slide[data-slide="7"] .side .panel,.slide[data-slide="7"] .checks li{transition:opacity .34s ease,transform .34s cubic-bezier(.22,1,.36,1)}
+.slide[data-slide="7"] .sheet.is-wait,.slide[data-slide="7"] .side .panel.is-wait{opacity:0;transform:translateY(12px)}
+.slide[data-slide="7"] .checks li.is-wait{opacity:0;transform:translateX(8px)}
 @media (prefers-reduced-motion:reduce){
   .slide,.slide *{animation:none!important;transition:none!important}
-  .tline.is-wait,.facts > div.is-wait,.found li.is-wait{visibility:visible!important;opacity:1!important;transform:none!important}
+  .tline.is-wait,.facts > div.is-wait,.found li.is-wait,.slide[data-slide="5"] .node.is-wait,.slide[data-slide="5"] .branch.is-wait,.slide[data-slide="5"] .zenodo.is-wait,.slide[data-slide="7"] .sheet.is-wait,.slide[data-slide="7"] .side .panel.is-wait,.slide[data-slide="7"] .checks li.is-wait{visibility:visible!important;opacity:1!important;transform:none!important}
+  .slide[data-slide="3"] .panel.is-pending{opacity:1!important}
   .slide[data-slide="1"] .leak.is-dim{background:rgba(255,145,126,.13);color:var(--post-lit);box-shadow:inset 0 -2px 0 var(--post-lit)}
 }
 """
@@ -1229,8 +1239,8 @@ def page():
     <section class="sec sec-tight" id="video" aria-labelledby="videoTitle">
       <div class="plate sec-in">
         <header class="rail">
-          <p class="lab rail-n">01 / 50-second walkthrough</p>
-          <h2 class="rail-h" id="videoTitle"><span>The whole loop</span> <span>in 50 seconds.</span></h2>
+          <p class="lab rail-n">01 / Interactive walkthrough</p>
+          <h2 class="rail-h" id="videoTitle"><span>The whole loop,</span> <span>step by step.</span></h2>
         </header>
         <div class="intro">
           <p>One climate-science session, from the raw transcript to the paragraph a journal asks for.</p>
