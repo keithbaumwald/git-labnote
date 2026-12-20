@@ -19,6 +19,7 @@ build_pdf.py and build_video_frames.py import the loaders, the palette, the
 mark and the wireframe figure from this file so the three outputs cannot drift.
 """
 
+import hashlib
 import html
 import json
 import math
@@ -708,6 +709,7 @@ def demo_html(d, first):
 <div><h3 class="cell-title">Local session transcript</h3><p class="cell-sub mono">{esc(d["session"])} · {len(d["turns"])} turns · 0 B uploaded</p></div>
 <button type="button" class="btn btn-paper toggle" aria-pressed="false"><span>Apply local redactor</span></button>
 </header>
+<p class="cell-tip"><b>Step 1 · Stays on your laptop.</b> The raw AI chat log. Red highlights show secrets, emails, and file paths the redactor strips before anything hits git.</p>
 <div class="tally" aria-label="Redaction audit counts">{cells}</div>
 <div class="transcript">{turns}</div>
 </section>
@@ -715,6 +717,7 @@ def demo_html(d, first):
 <header class="cell-head">
 <div><h3 class="cell-title">ro-crate-metadata.json</h3><p class="cell-sub mono">RO-Crate 1.1 JSON-LD · {len(graph)} graph entities</p></div>
 </header>
+<p class="cell-tip"><b>Step 3 · For Zenodo &amp; archives.</b> Standard RO-Crate 1.1 metadata linking the AI model to each edited file so repositories can index it.</p>
 <p class="readout mono"><span>actionStatus <b data-live="status">PotentialActionStatus</b></span><span>humanVerified <b data-live="verified">false</b></span></p>
 <div class="json mono" tabindex="0" aria-label="ro-crate-metadata.json">{json_html(d["crate"])}</div>
 </section>
@@ -724,12 +727,14 @@ def demo_html(d, first):
 <header class="cell-head">
 <div><h3 class="cell-title">Committed to the repository</h3><p class="cell-sub mono">PROVENANCE.md · {len(d["records"])} recorded {"entry" if len(d["records"]) == 1 else "entries"} · {d["total"]} items redacted locally</p></div>
 </header>
+<p class="cell-tip"><b>Step 2 · Committed to git.</b> A short Markdown notebook of what the AI chose and rejected. Tick the sign-off box once a person checks the code and outputs.</p>
 {provenance_html(d)}
 </section>
 <section class="cell cell-disc" aria-label="Journal disclosure">
 <header class="cell-head">
 <div><h3 class="cell-title">Journal disclosure</h3><p class="cell-sub mono">labnote disclosure · labnote cff --write</p></div>
 </header>
+<p class="cell-tip"><b>Step 4 · For your paper.</b> Journals like Nature, Science, and JOSS ask authors to declare AI use. Copy this straight into your Methods section and CITATION.cff.</p>
 {disclosure_html(d)}
 </section>
 </div>
@@ -798,8 +803,9 @@ FIG_CAPTURE = """<svg viewBox="0 0 240 110" fill="none">
 <path d="M138.5 30.5H178M138.5 55.5H178M138.5 80.5H178" class="dash thin" />
 <circle cx="138.5" cy="30.5" r="6" class="node" /><circle cx="138.5" cy="80.5" r="6" class="node" />
 </g>
-<circle cx="138.5" cy="55.5" r="7.5" class="fill-ink" />
-<rect x="114" y="51.5" width="8" height="8" class="fill" />
+<path d="M58.5 21.5H92.5V55.5H116M58.5 55.5H116M58.5 89.5H92.5V55.5" class="flow-wire" />
+<circle cx="138.5" cy="55.5" r="7.5" class="fill-ink pulse-node" />
+<rect x="114" y="51.5" width="8" height="8" class="fill pulse-sq" />
 <g class="lbl">
 <text x="32.5" y="25">.jsonl</text><text x="32.5" y="59">.json</text><text x="32.5" y="93">.md</text>
 <text x="183" y="33.5" class="start">a41c0de</text><text x="183" y="58.5" class="start">post-commit</text><text x="183" y="83.5" class="start">9f02b17</text>
@@ -811,9 +817,10 @@ FIG_REDACT = """<svg viewBox="0 0 240 110" fill="none">
 <rect x="6.5" y="8.5" width="96" height="94" /><rect x="137.5" y="8.5" width="96" height="94" />
 <path d="M16 24.5H92M16 38.5H44M72 38.5H92M16 52.5H92M16 66.5H30M62 66.5H92M16 80.5H92M16 94.5H58" class="thin" />
 <path d="M147 24.5H223M147 38.5H175M203 38.5H223M147 52.5H223M147 66.5H161M193 66.5H223M147 80.5H223M147 94.5H189" class="thin" />
-<path d="M102.5 55.5H128M122 49.5L128 55.5L122 61.5" />
+<path d="M102.5 55.5H128M122 49.5L128 55.5L122 61.5" class="xfer" />
 </g>
-<rect x="46" y="34" width="24" height="9" class="fill" /><rect x="32" y="62" width="28" height="9" class="fill" />
+<line x1="14" y1="13" x2="14" y2="98" class="scan-bar" />
+<rect x="46" y="34" width="24" height="9" class="fill red-glow" /><rect x="32" y="62" width="28" height="9" class="fill red-glow" />
 <rect x="177" y="34" width="24" height="9" class="fill-ink" /><rect x="163" y="62" width="28" height="9" class="fill-ink" />
 <g class="lbl"><text x="54.5" y="6">RAW</text><text x="185.5" y="6">COMMITTED</text></g>
 </svg>"""
@@ -828,8 +835,9 @@ FIG_ARCHIVE = """<svg viewBox="0 0 240 110" fill="none">
 <path d="M180.5 55.5H192.5V21.5H202M192.5 55.5V89.5H202" />
 <rect x="202.5" y="10.5" width="31" height="22" /><rect x="202.5" y="78.5" width="31" height="22" />
 </g>
-<rect x="130" y="51.5" width="8" height="8" class="fill" />
-<path d="M18.5 87.5L21 90L25 84.5" class="tick" />
+<path d="M98.5 55.5H134M180.5 55.5H192.5V21.5H202M192.5 55.5V89.5H202" class="flow-wire flow-out" />
+<rect x="130" y="51.5" width="8" height="8" class="fill pulse-sq" />
+<path d="M18.5 87.5L21 90L25 84.5" class="tick draw-tick" />
 <g class="lbl"><text x="158.5" y="59">ACTION</text><text x="218" y="25">APP</text><text x="218" y="93">CODE</text><text x="52.5" y="6">PROVENANCE.md</text><text x="170" y="6">RO-CRATE 1.1</text></g>
 </svg>"""
 
@@ -904,6 +912,9 @@ def page():
     first = demos[0]
     schedule, deliverables, period = roadmap()
     months, count = NUMBER_WORDS[len(schedule)], NUMBER_WORDS[len(deliverables)].lower()
+    pdf_ver = hashlib.sha256(PROPOSAL_MD.read_bytes() + (SITE / "build_pdf.py").read_bytes()).hexdigest()[:8]
+    css_ver = hashlib.sha256((SITE / "src" / "styles.css").read_bytes()).hexdigest()[:8]
+    js_ver = hashlib.sha256((SITE / "src" / "site.js").read_bytes()).hexdigest()[:8]
     keys = "".join(
         f'<button type="button" class="camp-key" data-demo="{d["key"]}" aria-controls="demo-{d["key"]}" aria-pressed="{str(i == 0).lower()}">'
         f'<span class="ck-name">{d["field"]}</span><span class="ck-spec mono">{d["agent"]} · {esc(Path(d["session"]).suffix)}</span></button>'
@@ -944,7 +955,7 @@ def page():
   </script>
 {posthog_snippet()}
 {FONTS}
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v={css_ver}" />
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -958,7 +969,7 @@ def page():
         <a href="#video">Video</a>
         <a href="#roadmap">Roadmap</a>
         <a href="{REPO_URL}" target="_blank" rel="noopener">GitHub</a>
-        <a href="/proposal.pdf">Proposal PDF</a>
+        <a href="/proposal.pdf?v={pdf_ver}" target="_blank" rel="noopener">Proposal PDF</a>
       </nav>
       <p class="bar-tele" aria-hidden="true"><span id="utc"></span><span class="tele-loc">Apache 2.0 · RO-Crate&nbsp;1.1</span></p>
     </div>
@@ -984,14 +995,25 @@ def page():
             <div class="hero-acts">
               <a class="btn" href="#demo">Inspect live demo</a>
               <a class="btn btn-soft" href="#video">Watch 50s video</a>
-              <a class="btn btn-soft" href="/proposal.pdf">Read 5-page PDF</a>
+              <a class="btn btn-soft" href="/proposal.pdf?v={pdf_ver}" target="_blank" rel="noopener">Read 5-page PDF</a>
             </div>
           </div>
           <div class="hero-side">
             <div class="qs">
-              <div class="qs-head"><p class="lab">Quickstart</p><button type="button" class="key key-paper" data-copy="{esc(chr(10).join(QUICKSTART))}">Copy</button></div>
+              <div class="qs-head"><p class="lab">Quickstart</p><span class="mono qs-tag">Python 3.10+ · Offline</span></div>
               <pre class="mono">{quickstart_html()}</pre>
-              <p class="qs-foot mono">Runs offline. Raw transcripts never leave your machine.</p>
+              <div class="qs-foot">
+                <p class="mono">Runs offline. Raw transcripts never leave your machine.</p>
+                <button type="button" class="key key-icon key-paper" data-copy="{esc(chr(10).join(QUICKSTART))}" aria-label="Copy quickstart commands" title="Copy quickstart commands">
+                  <svg class="ic-copy" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <rect x="5.5" y="5.5" width="8.5" height="8.5" stroke="currentColor" stroke-width="1.5" />
+                    <path d="M10.5 5.5V2H2V10.5H5.5" stroke="currentColor" stroke-width="1.5" />
+                  </svg>
+                  <svg class="ic-ok" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M3 8.5L6.5 12L13.5 4.5" stroke="currentColor" stroke-width="1.8" />
+                  </svg>
+                </button>
+              </div>
             </div>
             <dl class="hero-spec" aria-label="git-labnote at a glance">
               <div><dt class="lab">Uploaded</dt><dd>0 bytes</dd></div>
@@ -1140,10 +1162,10 @@ def page():
   <footer class="base" id="open">
     <div class="plate base-in">
       <p class="lab">05 / Open by default</p>
-      <p class="base-h"><span>Keep the <i class="base-disc" aria-hidden="true"></i></span> <span class="fo">lab notebook.</span></p>
+      <p class="base-h"><span>Keep the <i class="base-disc" id="baseDisc" aria-hidden="true"></i></span> <span class="fo">lab notebook.</span></p>
       <div class="base-row">
         <a class="base-site" href="{ORIGIN}/">git-labnote.org</a>
-        <a class="btn btn-paper" href="/proposal.pdf">Read 5-page PDF</a>
+        <a class="btn btn-paper" href="/proposal.pdf?v={pdf_ver}" target="_blank" rel="noopener">Read 5-page PDF</a>
         <a class="btn btn-paper" href="{REPO_URL}" target="_blank" rel="noopener">View on GitHub</a>
         <p class="lab base-note">The full plan, budget and schedule are in the five-page proposal.</p>
       </div>
@@ -1157,7 +1179,7 @@ def page():
     </div>
   </footer>
 
-  <script src="./site.js"></script>
+  <script src="./site.js?v={js_ver}"></script>
 </body>
 </html>
 """
@@ -1224,16 +1246,16 @@ HEADERS = """/*
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 
 /styles.css
-  Cache-Control: public, max-age=3600, must-revalidate
+  Cache-Control: public, max-age=0, must-revalidate
 
 /site.js
-  Cache-Control: public, max-age=3600, must-revalidate
+  Cache-Control: public, max-age=0, must-revalidate
 
 /demo.mp4
   Cache-Control: public, max-age=86400
 
 /proposal.pdf
-  Cache-Control: public, max-age=3600, must-revalidate
+  Cache-Control: public, max-age=0, must-revalidate
   Content-Disposition: inline; filename="git-labnote-catalyst-proposal.pdf"
 
 /og-template.html

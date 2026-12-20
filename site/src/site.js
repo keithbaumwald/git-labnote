@@ -76,17 +76,27 @@
   }
 
   all("[data-copy], [data-copy-from]").forEach(function (key) {
+    var isIcon = key.classList.contains("key-icon");
     var idle = key.textContent;
+    var idleAria = key.getAttribute("aria-label") || "";
     var timer = 0;
     key.addEventListener("click", function () {
       var from = key.getAttribute("data-copy-from");
       var text = from ? $(from).textContent : key.getAttribute("data-copy");
       var settle = function (label, done) {
-        key.textContent = label;
+        if (isIcon) {
+          key.setAttribute("aria-label", label);
+        } else {
+          key.textContent = label;
+        }
         key.classList.toggle("is-done", done);
         clearTimeout(timer);
         timer = setTimeout(function () {
-          key.textContent = idle;
+          if (isIcon) {
+            key.setAttribute("aria-label", idleAria);
+          } else {
+            key.textContent = idle;
+          }
           key.classList.remove("is-done");
         }, 1800);
       };
@@ -241,6 +251,28 @@
     key.addEventListener("click", function () { select(key.getAttribute("data-demo")); });
   });
   if (keys.length) select(keys[0].getAttribute("data-demo"));
+
+  // ---------- Footer disc bounce ----------
+  var baseDisc = $("baseDisc");
+  if (baseDisc && !still.matches) {
+    var baseBand = one(".base");
+    var replay = function (cls) {
+      baseDisc.classList.remove("is-bounce", "is-hop");
+      void baseDisc.offsetWidth;
+      baseDisc.classList.add(cls);
+    };
+    if (baseBand && "IntersectionObserver" in window) {
+      new IntersectionObserver(function (entries) {
+        if (entries[0].isIntersecting) {
+          replay("is-bounce");
+        } else {
+          baseDisc.classList.remove("is-bounce");
+        }
+      }, { threshold: 0.25 }).observe(baseBand);
+    }
+    baseDisc.addEventListener("mouseenter", function () { replay("is-hop"); });
+    baseDisc.addEventListener("click", function () { replay("is-hop"); });
+  }
 
   // ---------- Hero figure ----------
   var cv = $("heroMesh");
