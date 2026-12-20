@@ -15,6 +15,7 @@ from labnote.export import (
     ROCRATE_REL,
     load_records,
     merge_record,
+    render_citation_cff,
     render_disclosure,
     render_provenance_md,
     render_ro_crate,
@@ -205,6 +206,26 @@ def _cmd_disclosure(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_cff(args: argparse.Namespace) -> int:
+    repo_root = Path(args.repo).resolve()
+    records = load_records(repo_root)
+    repo_name, repo_url = _load_repo_meta(repo_root)
+    text = render_citation_cff(
+        records=records,
+        repo_name=repo_name,
+        repo_url=repo_url,
+        author_given=args.author_given or "",
+        author_family=args.author_family or "",
+    )
+    if args.write:
+        out_path = repo_root / "CITATION.cff"
+        out_path.write_text(text, encoding="utf-8")
+        print(f"Wrote {out_path}")
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="labnote",
@@ -229,9 +250,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_ver.add_argument("--repo", default=".", help="Repository path (default: current directory).")
     p_ver.set_defaults(func=_cmd_verify)
 
-    p_dis = sub.add_parser("disclosure", help="Print journal-ready AI disclosure paragraph and CITATION.cff snippet.")
+    p_dis = sub.add_parser("disclosure", help="Print journal-ready AI disclosure paragraph, JOSS/rOpenSci checklist, and CITATION.cff snippet.")
     p_dis.add_argument("--repo", default=".", help="Repository path (default: current directory).")
     p_dis.set_defaults(func=_cmd_disclosure)
+
+    p_cff = sub.add_parser("cff", help="Generate a CITATION.cff 1.2.0 file with FAIR4RS AI-provenance metadata.")
+    p_cff.add_argument("--repo", default=".", help="Repository path (default: current directory).")
+    p_cff.add_argument("--write", action="store_true", help="Write CITATION.cff inside the repository root.")
+    p_cff.add_argument("--author-given", default="", help="Optional author given name.")
+    p_cff.add_argument("--author-family", default="", help="Optional author family name.")
+    p_cff.set_defaults(func=_cmd_cff)
 
     return parser
 

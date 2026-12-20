@@ -117,6 +117,25 @@ class EndToEndCliTests(unittest.TestCase):
             self.assertEqual(cli_main(["capture", "--repo", str(repo), "--session", str(sample)]), 0)
             self.assertEqual(cli_main(["verify", "--repo", str(repo)]), 0)
             self.assertEqual(cli_main(["disclosure", "--repo", str(repo)]), 0)
+            self.assertEqual(
+                cli_main([
+                    "cff",
+                    "--repo",
+                    str(repo),
+                    "--write",
+                    "--author-given",
+                    "Alice",
+                    "--author-family",
+                    "Example",
+                ]),
+                0,
+            )
+            cff_text = (repo / "CITATION.cff").read_text(encoding="utf-8")
+            self.assertIn("cff-version: 1.2.0", cff_text)
+            self.assertIn("FAIR4RS", cff_text)
+            self.assertIn("RO-Crate", cff_text)
+            self.assertIn('family-names: "Example"', cff_text)
+            self.assertEqual(scan_leaks(cff_text), [])
 
             crate = json.loads((repo / "ro-crate-metadata.json").read_text(encoding="utf-8"))
             self.assertEqual(crate["@context"], "https://w3id.org/ro/crate/1.1/context")
@@ -137,6 +156,29 @@ class EndToEndCliTests(unittest.TestCase):
             # Injecting a fake leak must cause verify to fail non-zero.
             (repo / "PROVENANCE.md").write_text(prov_text + "\nemail leak bob@secret.org\n", encoding="utf-8")
             self.assertEqual(cli_main(["verify", "--repo", str(repo)]), 1)
+
+    def test_disclosure_includes_joss_ropensci_checklist(self) -> None:
+        from labnote.export import render_disclosure
+        from labnote.extract import DecisionEntry
+
+        entry = DecisionEntry(
+            id="abc123",
+            commit_sha="deadbee",
+            commit_subject="Add regression",
+            recorded_at="2026-12-20T00:00:00Z",
+            agents=["claude-code"],
+            models=["claude-sonnet-5-5"],
+            files_changed=["model.py"],
+            intent_summary="Fit model",
+            key_decisions=["Used Huber loss."],
+            alternatives_rejected=["Skipped OLS."],
+            redaction_counts={"secrets": 1, "emails": 0, "paths": 0, "ips": 0, "custom": 0},
+            human_verified=True,
+        )
+        out = render_disclosure([entry], "demo-repo")
+        self.assertIn("JOSS / rOpenSci reviewer checklist", out)
+        self.assertIn("FAIR4RS", out)
+        self.assertIn("1/1 entries signed off", out)
 
 
 if __name__ == "__main__":

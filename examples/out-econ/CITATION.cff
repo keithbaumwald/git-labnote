@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+type: software
+title: "panel-se-replication"
+message: "If you use this software, please cite it using this metadata. AI-assisted development decisions, model versions, and redaction audits are recorded in PROVENANCE.md and ro-crate-metadata.json (RO-Crate 1.1) for FAIR4RS provenance."
+license: Apache-2.0
+keywords:
+  - research-software
+  - FAIR4RS
+  - RO-Crate
+  - provenance
+  - ai-assisted-development
+abstract: >-
+  Research software repository tracked with git-labnote across 1 recorded AI-assisted session(s) (cursor; models: gemini-4-neon). Human verification recorded on 0 of 1 entries.

@@ -1,0 +1,43 @@
+[
+  {
+    "id": "3626d8a15c4f",
+    "commit_sha": "82273be",
+    "commit_subject": "Compute 1991-2020 ERA5 temperature anomalies",
+    "recorded_at": "2026-12-20T17:58:15Z",
+    "agents": [
+      "claude-code"
+    ],
+    "models": [
+      "claude-sonnet-5-5"
+    ],
+    "files_changed": [
+      "~/projects/boreal-temp/src/anomalies.py",
+      "~/projects/boreal-temp/src/config.py"
+    ],
+    "intent_summary": "Help me compute 1991-2020 monthly temperature anomalies from ERA5 station CSVs using ~/data/raw_stations.csv. Authenticate downloads with api_key=[REDACTED_SECRET] and contact [REDACTED_EMAIL] if mirror [REDACTED_IP] times out.",
+    "key_decisions": [
+      "Help me compute 1991-2020 monthly temperature anomalies from ERA5 station CSVs using ~/data/raw_stations.csv.",
+      "I will use a 30-year 1991-2020 baseline window and compute anomalies via a robust median seasonal cycle so sensor spikes do not skew monthly averages."
+    ],
+    "alternatives_rejected": [
+      "I skipped linear gap interpolation because three Arctic stations have gaps longer than 14 days, and avoided dropping stations with fewer than 25 years of data until we inspect coverage.",
+      "Please set the outlier threshold to 4.0 MAD instead of 3.0 standard deviations, and also skip plotting until tests pass.",
+      "Updated the filter to use a 4.0 MAD outlier threshold rather than 3.0 standard deviations.",
+      "Recorded the baseline parameter in src/config.py and excluded station plotting from this commit."
+    ],
+    "redaction_counts": {
+      "secrets": 2,
+      "emails": 1,
+      "paths": 1,
+      "ips": 1,
+      "custom": 0
+    },
+    "human_verified": false,
+    "verification_notes": "",
+    "session_ids": [
+      "sess-climate-001"
+    ],
+    "started_at": "2026-12-18T09:10:00Z",
+    "ended_at": "2026-12-18T09:15:30Z"
+  }
+]

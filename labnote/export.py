@@ -264,8 +264,61 @@ def render_ro_crate(
     }
 
 
+def render_citation_cff(
+    records: list[DecisionEntry],
+    repo_name: str,
+    repo_url: str = "",
+    author_given: str = "",
+    author_family: str = "",
+) -> str:
+    """Render a CITATION.cff 1.2.0 file carrying FAIR4RS AI-provenance metadata."""
+    agents = sorted({a for r in records for a in r.agents})
+    models = sorted({m for r in records for m in r.models})
+    verified = sum(1 for r in records if r.human_verified)
+    total = len(records)
+
+    lines = [
+        "cff-version: 1.2.0",
+        "type: software",
+        f'title: "{repo_name}"',
+        (
+            'message: "If you use this software, please cite it using this metadata. '
+            'AI-assisted development decisions, model versions, and redaction audits '
+            'are recorded in PROVENANCE.md and ro-crate-metadata.json (RO-Crate 1.1) '
+            'for FAIR4RS provenance."'
+        ),
+        'license: Apache-2.0',
+    ]
+    if repo_url:
+        lines.append(f'repository-code: "{repo_url}"')
+    if author_given or author_family:
+        lines.append("authors:")
+        if author_family:
+            lines.append(f'  - family-names: "{author_family}"')
+        if author_given:
+            lines.append(f'    given-names: "{author_given}"')
+    lines.extend(
+        [
+            "keywords:",
+            "  - research-software",
+            "  - FAIR4RS",
+            "  - RO-Crate",
+            "  - provenance",
+            "  - ai-assisted-development",
+            "abstract: >-",
+            (
+                f"  Research software repository tracked with git-labnote across {total} "
+                f"recorded AI-assisted session(s) ({', '.join(agents) if agents else 'ai-agent'}; "
+                f"models: {', '.join(models) if models else 'unspecified'}). "
+                f"Human verification recorded on {verified} of {total} entries."
+            ),
+        ]
+    )
+    return "\n".join(lines) + "\n"
+
+
 def render_disclosure(records: list[DecisionEntry], repo_name: str) -> str:
-    """Render a journal-ready AI disclosure paragraph and CITATION.cff snippet."""
+    """Render a journal-ready AI disclosure paragraph, JOSS/rOpenSci checklist, and CITATION.cff snippet."""
     agents = sorted({a for r in records for a in r.agents})
     models = sorted({m for r in records for m in r.models})
     verified = sum(1 for r in records if r.human_verified)
@@ -274,6 +327,7 @@ def render_disclosure(records: list[DecisionEntry], repo_name: str) -> str:
     agents_text = ", ".join(agents) if agents else "AI coding assistants"
     models_text = ", ".join(models) if models else "unspecified model versions"
     total_red = sum(_total_redactions(r.redaction_counts) for r in records)
+    all_verified = total > 0 and verified == total
 
     paragraph = (
         f"AI-assistance disclosure for {repo_name}: Software development used "
@@ -286,12 +340,23 @@ def render_disclosure(records: list[DecisionEntry], repo_name: str) -> str:
         f"for scientific logic and outputs."
     )
 
+    checklist = "\n".join(
+        [
+            "JOSS / rOpenSci reviewer checklist (FAIR4RS provenance):",
+            f"  [{'x' if total > 0 else ' '}] PROVENANCE.md records intent, key decisions, rejected alternatives, and model versions ({total} entry/entries)",
+            f"  [{'x' if total > 0 else ' '}] ro-crate-metadata.json exports RO-Crate 1.1 JSON-LD (CreateAction, SoftwareApplication, SoftwareSourceCode)",
+            "  [ ] CITATION.cff generated via `labnote cff --write` and reviewed for author ORCIDs",
+            f"  [x] Deterministic local redaction audit completed ({total_red} sensitive item(s) scrubbed; verify with `labnote verify`)",
+            f"  [{'x' if all_verified else ' '}] Human authors verified scientific logic and outputs ({verified}/{total} entries signed off)",
+        ]
+    )
+
     cff_block = "\n".join(
         [
             "CITATION.cff note snippet:",
             "  cff-version: 1.2.0",
-            f"  title: \"{repo_name}\"",
-            "  message: \"AI-assisted development decisions are recorded in PROVENANCE.md and ro-crate-metadata.json.\"",
+            f'  title: "{repo_name}"',
+            '  message: "AI-assisted development decisions are recorded in PROVENANCE.md and ro-crate-metadata.json (FAIR4RS)."',
         ]
     )
-    return paragraph + "\n\n" + cff_block + "\n"
+    return paragraph + "\n\n" + checklist + "\n\n" + cff_block + "\n"

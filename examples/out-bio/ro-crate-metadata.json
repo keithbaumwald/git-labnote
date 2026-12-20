@@ -1,0 +1,126 @@
+{
+  "@context": "https://w3id.org/ro/crate/1.1/context",
+  "@graph": [
+    {
+      "@id": "ro-crate-metadata.json",
+      "@type": "CreativeWork",
+      "conformsTo": {
+        "@id": "https://w3id.org/ro/crate/1.1"
+      },
+      "about": {
+        "@id": "./"
+      }
+    },
+    {
+      "@id": "./",
+      "@type": "Dataset",
+      "name": "rnaseq-deseq-pipeline",
+      "description": "Research software repository with AI decision provenance for rnaseq-deseq-pipeline.",
+      "hasPart": [
+        {
+          "@id": "PROVENANCE.md"
+        },
+        {
+          "@id": "R/normalize.R"
+        },
+        {
+          "@id": "R/qc_filter.R"
+        }
+      ],
+      "mentions": [
+        {
+          "@id": "#decision-58b3d98041d2"
+        }
+      ]
+    },
+    {
+      "@id": "PROVENANCE.md",
+      "@type": "File",
+      "name": "AI Decision Provenance Lab Notebook",
+      "encodingFormat": "text/markdown"
+    },
+    {
+      "@id": "R/normalize.R",
+      "@type": [
+        "File",
+        "SoftwareSourceCode"
+      ],
+      "name": "R/normalize.R"
+    },
+    {
+      "@id": "R/qc_filter.R",
+      "@type": [
+        "File",
+        "SoftwareSourceCode"
+      ],
+      "name": "R/qc_filter.R"
+    },
+    {
+      "@id": "#agent-codex-cli-gpt-6-sol",
+      "@type": "SoftwareApplication",
+      "name": "codex-cli (gpt-6-sol)",
+      "softwareVersion": "gpt-6-sol"
+    },
+    {
+      "@id": "#decision-58b3d98041d2",
+      "@type": "CreateAction",
+      "name": "AI-assisted change e7f74e7",
+      "description": "Normalize raw RNA-seq count matrix at ~/seq/counts.tsv for cohort [REDACTED_CUSTOM] using DESeq2 median-of-ratios before differential expression. Fetch metadata with [REDACTED_SECRET] and email [REDACTED_EMAIL] if any sample fails QC.",
+      "startTime": "2026-12-19T14:02:00Z",
+      "endTime": "2026-12-19T14:06:40Z",
+      "actionStatus": "http://schema.org/PotentialActionStatus",
+      "instrument": [
+        {
+          "@id": "#agent-codex-cli-gpt-6-sol"
+        }
+      ],
+      "object": {
+        "@id": "#intent-58b3d98041d2"
+      },
+      "result": [
+        {
+          "@id": "R/normalize.R"
+        },
+        {
+          "@id": "R/qc_filter.R"
+        }
+      ],
+      "additionalProperty": [
+        {
+          "@type": "PropertyValue",
+          "name": "humanVerified",
+          "value": false
+        },
+        {
+          "@type": "PropertyValue",
+          "name": "keyDecisions",
+          "value": [
+            "Normalize raw RNA-seq count matrix at ~/seq/counts.tsv for cohort [REDACTED_CUSTOM] using DESeq2 median-of-ratios before differential expression.",
+            "I used DESeq2 median-of-ratios normalization to keep sequencing-depth scaling invariant to a few highly expressed genes.",
+            "Updated R/normalize.R with the baseline low-count threshold of 10 reads across at least 3 samples."
+          ]
+        },
+        {
+          "@type": "PropertyValue",
+          "name": "alternativesRejected",
+          "value": [
+            "I rejected raw TPM values because they distort library-size comparisons across conditions, and dropped samples with RIN below 7.0 prior to fitting the dispersion model.",
+            "Keep the RIN 7.0 cutoff and exclude mitochondrial genes from the variance-stabilizing transform.",
+            "Set the sample filter to RIN >= 7.0 and excluded MT- prefixed genes before applying variance-stabilizing transformation rather than filtering after PCA."
+          ]
+        },
+        {
+          "@type": "PropertyValue",
+          "name": "redactionCounts",
+          "value": "{\"custom\": 2, \"emails\": 1, \"ips\": 0, \"paths\": 1, \"secrets\": 1}"
+        }
+      ]
+    },
+    {
+      "@id": "#intent-58b3d98041d2",
+      "@type": "CreativeWork",
+      "name": "Redacted prompt intent for e7f74e7",
+      "text": "Normalize raw RNA-seq count matrix at ~/seq/counts.tsv for cohort [REDACTED_CUSTOM] using DESeq2 median-of-ratios before differential expression. Fetch metadata with [REDACTED_SECRET] and email [REDACTED_EMAIL] if any sample fails QC."
+    }
+  ]
+}

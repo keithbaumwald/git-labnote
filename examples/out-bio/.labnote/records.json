@@ -1,0 +1,43 @@
+[
+  {
+    "id": "58b3d98041d2",
+    "commit_sha": "e7f74e7",
+    "commit_subject": "Normalize RNA-seq counts with DESeq2 median-of-ratios",
+    "recorded_at": "2026-12-20T17:58:15Z",
+    "agents": [
+      "codex-cli"
+    ],
+    "models": [
+      "gpt-6-sol"
+    ],
+    "files_changed": [
+      "R/normalize.R",
+      "R/qc_filter.R"
+    ],
+    "intent_summary": "Normalize raw RNA-seq count matrix at ~/seq/counts.tsv for cohort [REDACTED_CUSTOM] using DESeq2 median-of-ratios before differential expression. Fetch metadata with [REDACTED_SECRET] and email [REDACTED_EMAIL] if any sample fails QC.",
+    "key_decisions": [
+      "Normalize raw RNA-seq count matrix at ~/seq/counts.tsv for cohort [REDACTED_CUSTOM] using DESeq2 median-of-ratios before differential expression.",
+      "I used DESeq2 median-of-ratios normalization to keep sequencing-depth scaling invariant to a few highly expressed genes.",
+      "Updated R/normalize.R with the baseline low-count threshold of 10 reads across at least 3 samples."
+    ],
+    "alternatives_rejected": [
+      "I rejected raw TPM values because they distort library-size comparisons across conditions, and dropped samples with RIN below 7.0 prior to fitting the dispersion model.",
+      "Keep the RIN 7.0 cutoff and exclude mitochondrial genes from the variance-stabilizing transform.",
+      "Set the sample filter to RIN >= 7.0 and excluded MT- prefixed genes before applying variance-stabilizing transformation rather than filtering after PCA."
+    ],
+    "redaction_counts": {
+      "secrets": 1,
+      "emails": 1,
+      "paths": 1,
+      "ips": 0,
+      "custom": 2
+    },
+    "human_verified": false,
+    "verification_notes": "",
+    "session_ids": [
+      "sess-rnaseq-002"
+    ],
+    "started_at": "2026-12-19T14:02:00Z",
+    "ended_at": "2026-12-19T14:06:40Z"
+  }
+]

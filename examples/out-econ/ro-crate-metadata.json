@@ -1,0 +1,97 @@
+{
+  "@context": "https://w3id.org/ro/crate/1.1/context",
+  "@graph": [
+    {
+      "@id": "ro-crate-metadata.json",
+      "@type": "CreativeWork",
+      "conformsTo": {
+        "@id": "https://w3id.org/ro/crate/1.1"
+      },
+      "about": {
+        "@id": "./"
+      }
+    },
+    {
+      "@id": "./",
+      "@type": "Dataset",
+      "name": "panel-se-replication",
+      "description": "Research software repository with AI decision provenance for panel-se-replication.",
+      "hasPart": [
+        {
+          "@id": "PROVENANCE.md"
+        }
+      ],
+      "mentions": [
+        {
+          "@id": "#decision-864bda129aef"
+        }
+      ]
+    },
+    {
+      "@id": "PROVENANCE.md",
+      "@type": "File",
+      "name": "AI Decision Provenance Lab Notebook",
+      "encodingFormat": "text/markdown"
+    },
+    {
+      "@id": "#agent-cursor-gemini-4-neon",
+      "@type": "SoftwareApplication",
+      "name": "cursor (gemini-4-neon)",
+      "softwareVersion": "gemini-4-neon"
+    },
+    {
+      "@id": "#decision-864bda129aef",
+      "@type": "CreateAction",
+      "name": "AI-assisted change d2eedd8",
+      "description": "Replicate the corporate investment panel regression from ~\\econ\\panel.parquet (bucket key [REDACTED_SECRET] on mirror [REDACTED_IP]). Contact [REDACTED_EMAIL] before altering the balanced-panel rule.",
+      "startTime": "2026-12-20T17:58:16Z",
+      "endTime": "2026-12-20T17:58:16Z",
+      "actionStatus": "http://schema.org/PotentialActionStatus",
+      "instrument": [
+        {
+          "@id": "#agent-cursor-gemini-4-neon"
+        }
+      ],
+      "object": {
+        "@id": "#intent-864bda129aef"
+      },
+      "result": [],
+      "additionalProperty": [
+        {
+          "@type": "PropertyValue",
+          "name": "humanVerified",
+          "value": false
+        },
+        {
+          "@type": "PropertyValue",
+          "name": "keyDecisions",
+          "value": [
+            "Replicate the corporate investment panel regression from ~\\econ\\panel.parquet (bucket key [REDACTED_SECRET] on mirror [REDACTED_IP]).",
+            "I switched the estimator to firm and year fixed effects with two-way clustered standard errors (firm and year) to account for serial correlation and cross-sectional shocks.",
+            "Selected firm-and-year clustered standard errors as the default specification and set the pre-2005 exclusion rule in stata/estimate.do."
+          ]
+        },
+        {
+          "@type": "PropertyValue",
+          "name": "alternativesRejected",
+          "value": [
+            "I rejected pooled OLS because firm-level unobserved heterogeneity biases the leverage coefficient, and dropped pre-2005 observations after the structural break in accounting standards.",
+            "Keep the two-way clustering and avoid winsorizing leverage above the 99th percentile until we report the unclipped sensitivity check.",
+            "Avoided winsorizing leverage at the 99th percentile for the main table and kept the unclipped sample for the baseline sensitivity check."
+          ]
+        },
+        {
+          "@type": "PropertyValue",
+          "name": "redactionCounts",
+          "value": "{\"custom\": 0, \"emails\": 1, \"ips\": 1, \"paths\": 1, \"secrets\": 1}"
+        }
+      ]
+    },
+    {
+      "@id": "#intent-864bda129aef",
+      "@type": "CreativeWork",
+      "name": "Redacted prompt intent for d2eedd8",
+      "text": "Replicate the corporate investment panel regression from ~\\econ\\panel.parquet (bucket key [REDACTED_SECRET] on mirror [REDACTED_IP]). Contact [REDACTED_EMAIL] before altering the balanced-panel rule."
+    }
+  ]
+}

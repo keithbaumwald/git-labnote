@@ -1,0 +1,13 @@
+AI-assistance disclosure for boreal-temp-anomalies: Software development used claude-code (claude-sonnet-5-5) across 1 recorded session(s). Key methodological decisions, rejected alternatives, and file mappings are documented in PROVENANCE.md and ro-crate-metadata.json (RO-Crate 1.1), generated locally with git-labnote after deterministic redaction of 5 sensitive token(s), email(s), path(s), or address(es). Human authors have marked 0 of 1 recorded entries as verified for scientific logic and outputs.
+
+JOSS / rOpenSci reviewer checklist (FAIR4RS provenance):
+  [x] PROVENANCE.md records intent, key decisions, rejected alternatives, and model versions (1 entry/entries)
+  [x] ro-crate-metadata.json exports RO-Crate 1.1 JSON-LD (CreateAction, SoftwareApplication, SoftwareSourceCode)
+  [ ] CITATION.cff generated via `labnote cff --write` and reviewed for author ORCIDs
+  [x] Deterministic local redaction audit completed (5 sensitive item(s) scrubbed; verify with `labnote verify`)
+  [ ] Human authors verified scientific logic and outputs (0/1 entries signed off)
+
+CITATION.cff note snippet:
+  cff-version: 1.2.0
+  title: "boreal-temp-anomalies"
+  message: "AI-assisted development decisions are recorded in PROVENANCE.md and ro-crate-metadata.json (FAIR4RS)."

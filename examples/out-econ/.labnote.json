@@ -1,0 +1,7 @@
+{
+  "version": "0.1.0",
+  "repo_name": "panel-se-replication",
+  "repo_url": "",
+  "provenance_file": "PROVENANCE.md",
+  "ro_crate_file": "ro-crate-metadata.json"
+}
