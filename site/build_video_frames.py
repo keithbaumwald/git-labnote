@@ -30,7 +30,7 @@ OUT = site.SITE / ".video_frames"
 PLANTED = "bob@secret.org"
 KIND_LABELS = {"secrets": "secret", "emails": "email", "paths": "home path", "ips": "IP address", "custom": "custom pattern"}
 DARK = {2, 4, 6, 8}  # slides set in the inspection well
-SECONDS = [5.0, 6.0, 5.5, 6.0, 6.0, 5.5, 5.5, 5.5, 5.0]  # 50 seconds in all
+SECONDS = [3.0, 5.5, 6.0, 6.0, 6.0, 5.5, 6.5, 5.5, 4.5]  # 48.5 seconds in all
 FADE = 0.4
 
 CSS = """
@@ -217,9 +217,9 @@ def terminal(title, note, lines):
     rows = []
     for prompt, text in lines:
         if prompt:
-            rows.append(f'<span class="p">$ </span><span class="cmd">{site.esc(text)}</span>')
+            rows.append(f'<span class="tline" data-kind="cmd"><span class="p">$ </span><span class="cmd">{site.esc(text)}</span></span>')
         else:
-            rows.append(f'<span class="o">{tagged(text)}</span>')
+            rows.append(f'<span class="tline" data-kind="out"><span class="o">{tagged(text)}</span></span>')
     return f'<div class="term"><div class="term-head"><span>{site.esc(title)}</span><span>{site.esc(note)}</span></div><pre>{chr(10).join(rows)}</pre></div>'
 
 

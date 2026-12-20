@@ -274,9 +274,139 @@
     var deckPlaying = !still.matches;
     var deckInView = false;
     var deckHovered = false;
+    var deckStarted = false;
     var deckElapsed = 0;
     var deckLast = 0;
     var deckRaf = 0;
+    var slideTimers = [];
+
+    all(".term .cmd", shadow).forEach(function (cmd) { cmd.setAttribute("data-full", cmd.textContent); });
+    all(".tally b", shadow).forEach(function (b) { b.setAttribute("data-target", b.textContent); });
+
+    var clearSlideTimers = function () {
+      slideTimers.forEach(clearTimeout);
+      slideTimers = [];
+      all(".caret", shadow).forEach(function (c) { c.remove(); });
+    };
+
+    var later = function (fn, ms) {
+      var id = setTimeout(fn, ms);
+      slideTimers.push(id);
+      return id;
+    };
+
+    var runTerminal = function (slideEl, speedMs, pauseAfterOutMs, onDone) {
+      var lines = all(".tline", slideEl);
+      lines.forEach(function (ln) { ln.classList.add("is-wait"); });
+      var step = function (i) {
+        if (i >= lines.length) {
+          if (onDone) onDone();
+          return;
+        }
+        var ln = lines[i];
+        var kind = ln.getAttribute("data-kind");
+        if (kind === "cmd") {
+          ln.classList.remove("is-wait");
+          var cmd = one(".cmd", ln);
+          var full = (cmd && cmd.getAttribute("data-full")) || "";
+          if (!cmd) {
+            later(function () { step(i + 1); }, 180);
+            return;
+          }
+          var caret = document.createElement("span");
+          caret.className = "caret";
+          cmd.textContent = "";
+          ln.appendChild(caret);
+          var ch = 0;
+          var typeNext = function () {
+            if (ch < full.length) {
+              ch += 1;
+              cmd.textContent = full.slice(0, ch);
+              later(typeNext, speedMs);
+            } else {
+              caret.remove();
+              later(function () { step(i + 1); }, 180);
+            }
+          };
+          typeNext();
+        } else {
+          ln.classList.remove("is-wait");
+          var nextKind = lines[i + 1] ? lines[i + 1].getAttribute("data-kind") : "";
+          later(function () { step(i + 1); }, nextKind === "out" ? 220 : pauseAfterOutMs);
+        }
+      };
+      later(function () { step(0); }, 200);
+    };
+
+    var playSlideScene = function (idx) {
+      clearSlideTimers();
+      if (still.matches) return;
+      var slideEl = slideEls[idx];
+      if (!slideEl) return;
+
+      if (idx === 1) {
+        var leaks = all(".leak", slideEl);
+        var rows = all(".found li", slideEl);
+        var numEl = one(".found .n", slideEl);
+        leaks.forEach(function (el) { el.classList.add("is-dim"); });
+        rows.forEach(function (el) { el.classList.add("is-wait"); });
+        if (numEl) numEl.textContent = "0";
+        leaks.forEach(function (el, i) {
+          later(function () {
+            el.classList.remove("is-dim");
+            if (rows[i]) rows[i].classList.remove("is-wait");
+            if (numEl) numEl.textContent = String(i + 1);
+          }, 350 + i * 380);
+        });
+      } else if (idx === 2) {
+        var facts = all(".facts > div", slideEl);
+        facts.forEach(function (el) { el.classList.add("is-wait"); });
+        runTerminal(slideEl, 24, 500, function () {
+          facts.forEach(function (el, i) {
+            later(function () { el.classList.remove("is-wait"); }, i * 140);
+          });
+        });
+      } else if (idx === 3) {
+        var panels = all(".panel", slideEl);
+        var rightPanel = panels[1];
+        var rLeaks = rightPanel ? all(".leak", rightPanel) : [];
+        var tallyCells = all(".tally > div", slideEl);
+        var countByKind = {};
+        tallyCells.forEach(function (cell) {
+          var b = one("b", cell);
+          var lbl = one(".legend", cell);
+          if (b) {
+            b.textContent = "0";
+            b.classList.add("is-zero");
+          }
+          if (lbl && b) countByKind[lbl.textContent.trim().toLowerCase()] = { b: b, n: 0 };
+        });
+        rLeaks.forEach(function (lk) {
+          lk.textContent = lk.getAttribute("data-raw");
+          lk.classList.remove("is-red");
+        });
+        rLeaks.forEach(function (lk, i) {
+          later(function () {
+            lk.textContent = lk.getAttribute("data-red");
+            lk.classList.add("is-red");
+            var kind = (lk.getAttribute("data-kind") || "").toLowerCase();
+            if (countByKind[kind]) {
+              countByKind[kind].n += 1;
+              countByKind[kind].b.textContent = String(countByKind[kind].n);
+              countByKind[kind].b.classList.remove("is-zero");
+            }
+          }, 550 + i * 420);
+        });
+      } else if (idx === 4) {
+        var tick = one(".tick", slideEl);
+        if (tick) {
+          tick.classList.remove("is-ticked");
+          later(function () { tick.classList.add("is-ticked"); }, 1900);
+        }
+      } else if (idx === 6) {
+        runTerminal(slideEl, 20, 560, null);
+      }
+    };
 
     var scaleDeck = function () {
       var w = deckViewport.clientWidth;
@@ -299,6 +429,7 @@
       if (nowEl && segs[deckIdx]) {
         nowEl.textContent = pad2(deckIdx + 1) + " / " + pad2(totalSlides) + " \u00b7 " + segs[deckIdx].getAttribute("data-chapter");
       }
+      playSlideScene(deckIdx);
     };
 
     var syncPlayBtn = function () {
@@ -356,7 +487,12 @@
     });
     if (tourSec && "IntersectionObserver" in window) {
       new IntersectionObserver(function (entries) {
+        var wasInView = deckInView;
         deckInView = entries[0].isIntersecting;
+        if (!wasInView && deckInView && !deckStarted) {
+          deckStarted = true;
+          deckGo(deckIdx);
+        }
         deckStart();
       }, { threshold: 0.25 }).observe(tourSec);
     } else {
