@@ -5,6 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "git-labnote"
 version = "0.1.0"
+authors = [{name = "Keith Baumwald"}]
 description = "Local-first AI decision and prompt provenance lab notebook for research software repositories."
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -21,6 +22,10 @@ classifiers = [
     "Topic :: Scientific/Engineering",
     "Topic :: Software Development :: Version Control :: Git",
 ]
+
+[project.urls]
+Homepage = "https://git-labnote.org"
+Repository = "https://github.com/keithbaumwald/git-labnote"
 
 [project.scripts]
 labnote = "labnote.cli:main"

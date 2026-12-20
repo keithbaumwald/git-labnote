@@ -2,6 +2,8 @@
 
 Local-first AI decision and prompt provenance lab notebook for research software repositories.
 
+Live interactive demo and 50-second walkthrough: [git-labnote.org](https://git-labnote.org) | [5-page proposal PDF](https://git-labnote.org/proposal.pdf).
+
 When an AI coding agent writes analysis code, the prompts, chosen methods, and rejected alternatives vanish as soon as the chat window closes. `git-labnote` turns local agent session transcripts into three clean, privacy-scrubbed artifacts inside your repository:
 
 - `PROVENANCE.md`: a short, human-editable lab notebook with intent, key decisions, rejected alternatives, model versions, and human-verification checkboxes.
@@ -18,6 +20,7 @@ Pure Python 3.10+ standard library, zero runtime dependencies.
 python3 -m labnote.cli init --repo . --hook
 python3 -m labnote.cli capture --repo .
 python3 -m labnote.cli verify --repo .
+python3 -m labnote.cli cff --repo . --write
 python3 -m labnote.cli disclosure --repo .
 ```
 
@@ -29,7 +32,7 @@ python3 -m labnote.cli verify --repo examples/out
 python3 -m labnote.cli disclosure --repo examples/out
 ```
 
-See generated examples in [examples/out/PROVENANCE.md](examples/out/PROVENANCE.md) and [examples/out/ro-crate-metadata.json](examples/out/ro-crate-metadata.json).
+See generated examples across three disciplines: [climate (Claude Code)](examples/out-climate/), [bioinformatics (Codex CLI)](examples/out-bio/), and [economics (Cursor)](examples/out-econ/).
 
 ## How it compares
 

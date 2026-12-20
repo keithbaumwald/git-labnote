@@ -672,6 +672,15 @@ code {
   padding-top: 5px;
 }
 
+.intro a,
+.obj-body a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--verm);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+
 /* ---------- 00 The gap ---------- */
 .pain {
   display: grid;

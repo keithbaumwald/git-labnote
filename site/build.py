@@ -22,6 +22,7 @@ mark and the wireframe figure from this file so the three outputs cannot drift.
 import html
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -33,10 +34,22 @@ SITE = Path(__file__).resolve().parent
 REPO = SITE.parent
 EXAMPLES = REPO / "examples"
 DIST = SITE / "dist"
-POSTHOG = Path("/Users/keef/Space/analytics/posthog.html")
-PROPOSAL_MD = Path("/Users/keef/Space/research/funding-us-2026-12/applications/git-labnote-catalyst-proposal.md")
+
+_env_local = SITE / ".env.local"
+if _env_local.is_file():
+    for _line in _env_local.read_text().splitlines():
+        _stripped = _line.strip()
+        if not _stripped or _stripped.startswith("#") or "=" not in _stripped:
+            continue
+        _k, _v = _stripped.split("=", 1)
+        os.environ.setdefault(_k.strip(), _v.strip())
+
+_posthog_env = os.environ.get("LABNOTE_POSTHOG", "").strip()
+POSTHOG = Path(_posthog_env) if _posthog_env else None
+PROPOSAL_MD = Path(os.environ.get("LABNOTE_PROPOSAL_MD") or (REPO / "docs" / "proposal.md"))
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 ORIGIN = "https://git-labnote.org"
+REPO_URL = "https://github.com/keithbaumwald/git-labnote"
 
 sys.path.insert(0, str(REPO))
 from labnote.adapters import load_session  # noqa: E402
@@ -89,11 +102,9 @@ OG_ALT = (
     "PROVENANCE.md entry and RO-Crate 1.1 metadata."
 )
 
-# Words that belong to other projects, and the em dash. No output of the three builders may contain them.
-# The proposal's own text is checked with CORE only, because it describes the author's other work in its own words.
-CORE = r"laika|datum|cubesat|shaker|tvac|athens|naics|—"
-FORBIDDEN = re.compile(CORE + r"|satellite", re.I)
-FORBIDDEN_CORE = re.compile(CORE, re.I)
+# Reject em dashes in generated output.
+FORBIDDEN = re.compile(r"\u2014")
+FORBIDDEN_CORE = FORBIDDEN
 
 INK, PAPER, VERM, WELL, WELL_INK = "#111315", "#F3F4F1", "#E8371F", "#181715", "#ECE8DE"
 
@@ -584,8 +595,10 @@ def json_html(value):
 
 
 def posthog_snippet():
-    """The shared PostHog snippet, minus comment lines that name another project."""
-    lines = [ln for ln in POSTHOG.read_text().splitlines() if not (ln.lstrip().startswith("//") and FORBIDDEN.search(ln))]
+    """Return optional PostHog analytics snippet with JS comment lines removed."""
+    if POSTHOG is None or not POSTHOG.exists():
+        return ""
+    lines = [ln for ln in POSTHOG.read_text().splitlines() if not ln.lstrip().startswith("//")]
     snippet = "\n".join(lines)
     if "phc_" not in snippet:
         sys.exit(f"{POSTHOG} has no PostHog project key")
@@ -876,6 +889,7 @@ def json_ld(version):
             "softwareVersion": version,
             "softwareRequirements": "Python 3.10 or newer, standard library only",
             "license": "https://spdx.org/licenses/Apache-2.0",
+            "codeRepository": REPO_URL,
             "isAccessibleForFree": True,
             "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
             "image": f"{ORIGIN}/og.png",
@@ -943,6 +957,7 @@ def page():
         <a href="#pipeline">Pipeline</a>
         <a href="#video">Video</a>
         <a href="#roadmap">Roadmap</a>
+        <a href="{REPO_URL}" target="_blank" rel="noopener">GitHub</a>
         <a href="/proposal.pdf">Proposal PDF</a>
       </nav>
       <p class="bar-tele" aria-hidden="true"><span id="utc"></span><span class="tele-loc">Apache 2.0 · RO-Crate&nbsp;1.1</span></p>
@@ -1115,7 +1130,7 @@ def page():
           <h2 class="rail-h" id="roadTitle"><span>{months} months.</span> <span>{count.capitalize()} open deliverables.</span></h2>
         </header>
         <div class="intro">
-          <p>Proposed to the Research Software Catalyst Fund for {period}. Everything ships open: Apache 2.0 on GitHub, CC BY 4.0 and CC0 on Zenodo.</p>
+          <p>Proposed to the Research Software Catalyst Fund for {period}. Everything ships open: <a href="{REPO_URL}" target="_blank" rel="noopener">Apache 2.0 on GitHub</a>, CC BY 4.0 and CC0 on Zenodo.</p>
         </div>
         {roadmap_html(schedule, deliverables)}
       </div>
@@ -1129,6 +1144,7 @@ def page():
       <div class="base-row">
         <a class="base-site" href="{ORIGIN}/">git-labnote.org</a>
         <a class="btn btn-paper" href="/proposal.pdf">Read 5-page PDF</a>
+        <a class="btn btn-paper" href="{REPO_URL}" target="_blank" rel="noopener">View on GitHub</a>
         <p class="lab base-note">The full plan, budget and schedule are in the five-page proposal.</p>
       </div>
       <dl class="entity">

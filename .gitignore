@@ -6,3 +6,4 @@ build/
 .wrangler/
 .video_frames/
 .DS_Store
+.env.local
