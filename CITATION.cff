@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+title: "git-labnote"
+message: "If you use git-labnote, please cite it using these metadata."
+type: software
+authors:
+  - given-names: Keith
+    family-names: Baumwald
+repository-code: "https://github.com/keithbaumwald/git-labnote"
+url: "https://git-labnote.org"
+license: Apache-2.0
+version: "0.1.0"
+date-released: "2026-12-20"
+keywords:
+  - research-software
+  - provenance
+  - ro-crate
+  - fair4rs
+  - reproducibility
+  - citation-cff

@@ -767,21 +767,57 @@ def roadmap():
     return schedule, deliverables, period
 
 
-def roadmap_html(schedule, deliverables):
-    months = "".join(
-        f'<li class="obj"><span class="obj-n mono">{n:02d}</span><div class="obj-body"><h4 class="obj-h">{month} {year}</h4><p>{inline_md(text)}</p></div></li>'
-        for n, (month, year, text) in enumerate(schedule, 1)
-    )
+LOGO_APACHE = '<svg class="brand-ic" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.529 0h-.05c-1.64 0-1.933 2.879-2.675 2.2-1.292-1.18-2.107-.903-2.522-.431a1.45 1.45 0 0 0-.304.548c-.41 1.48 1.05 3.269-.126 2.616-.98-.545-3.185-1.737-4.026-.552-.168.237-.283.567-.322 1.018C5.3 7.825 7.8 9.619 7.302 9.948c-.66.434-1.973-1.042-2.49-.104a1.2 1.2 0 0 0-.097.232c-.482 1.564 2.925 3.67 2.46 4.125-.417.414-.96-.53-1.632-.14a1 1 0 0 0-.225.175c-.76.778-.012 3.02 2.142 4.216A128 128 0 0 0 5.967 24c.178-.062.39-.125.443-.292.08-.327.57-2.316 1.369-5.014 0 0 .145-.553.412-1.463.246-.842.597-1.99 1.032-3.296a76 76 0 0 1 1.61-4.395c.619-1.527 1.307-3.05 2.046-4.4.716-1.31 1.48-2.455 2.27-3.28 0 0-.79 1.14-1.916 3.425a57 57 0 0 0-1.96 4.47 71 71 0 0 0-1.56 4.424 80 80 0 0 0-1.322 4.673c2.486.82 4.775.002 4.853-1.013v-.022c.058-1.075-1.552-.479-1.514-1.125.038-.65 2.812-.004 3.67-1.4a1.6 1.6 0 0 0 .14-.292c.35-.953-.963-1.046-1.07-1.81-.083-.59 3.46.497 4.6-1.652a3 3 0 0 0 .14-.31c.71-1.85-1.855-2.091-3.057-2.52-1.267-.452 1.324-1.664 2.164-2.95.107-.163.218-.376.25-.6.065-.491-.266-1.032-1.913-1.213-1.076-.118 1.29-2.57-.424-3.73a2 2 0 0 0-.163-.1 2 2 0 0 0-.54-.114"/></svg>'
+LOGO_GITHUB = '<svg class="brand-ic" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>'
+LOGO_CC = '<svg class="brand-ic" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.983 0c-3.292 0-6.19 1.217-8.428 3.485C1.25 5.819 0 8.844 0 12c0 3.189 1.217 6.148 3.522 8.45C5.827 22.75 8.822 24 11.983 24c3.16 0 6.222-1.25 8.593-3.583C22.815 18.214 24 15.287 24 12c0-3.255-1.186-6.214-3.458-8.483C18.238 1.217 15.275 0 11.983 0zm.033 2.17c2.7 0 5.103 1.02 6.98 2.893 1.843 1.841 2.83 4.274 2.83 6.937 0 2.696-.954 5.063-2.798 6.872-1.943 1.906-4.444 2.926-7.012 2.926-2.601 0-5.038-1.019-6.914-2.893-1.877-1.875-2.93-4.34-2.93-6.905 0-2.597 1.053-5.063 2.93-6.97 1.844-1.874 4.214-2.86 6.914-2.86zM8.68 8.278C6.723 8.278 5.165 9.66 5.165 12c0 2.38 1.465 3.722 3.581 3.722 1.358 0 2.516-.744 3.155-1.874l-1.491-.758c-.333.798-.839 1.037-1.478 1.037-1.105 0-1.61-.917-1.61-2.126 0-1.21.426-2.127 1.61-2.127.32 0 .96.173 1.332.97l1.597-.838c-.68-1.236-1.837-1.728-3.181-1.728zm6.932 0c-1.957 0-3.514 1.382-3.514 3.722 0 2.38 1.464 3.722 3.58 3.722 1.359 0 2.516-.744 3.155-1.874l-1.49-.758c-.333.798-.84 1.037-1.478 1.037-1.105 0-1.611-.917-1.611-2.126 0-1.21.426-2.127 1.61-2.127.32 0 .96.173 1.332.97l1.597-.838c-.68-1.236-1.837-1.728-3.181-1.728z"/></svg>'
+LOGO_ZENODO = '<svg class="brand-ic brand-zenodo" width="38" height="14" viewBox="0 7.8 24 8.4" fill="currentColor" aria-hidden="true"><path d="M23.82698 11.163a2.2419 2.2419 0 00-.46698-.68697 2.1499 2.1499 0 00-1.52393-.62697 2.10991 2.10991 0 00-1.20695.36499 2.2469 2.2469 0 00-.49498.45398c-.06.075-.125.17499-.163.23599a2.68689 2.68689 0 00-.20498.46398c.006-.27.046-.67197.20499-.89797V8.52212a.42698.42698 0 00-.137-.32199.44298.44298 0 00-.31698-.132.43998.43998 0 00-.32299.132.43998.43998 0 00-.13.32199v1.73292a2.3699 2.3699 0 00-.59197-.29898 2.1239 2.1239 0 00-1.49994.06 2.1599 2.1599 0 00-1.15295 1.14695l-.024.06a2.2419 2.2419 0 00-.48997-.74697 2.1529 2.1529 0 00-1.52394-.62698 2.10991 2.10991 0 00-.84296.167 2.2299 2.2299 0 00-.68697.45998 2.10591 2.10591 0 00-.46598.68697l-.023.056-.023-.056a2.1549 2.1549 0 00-1.98992-1.31395c-.30098 0-.58197.056-.84196.167a2.2299 2.2299 0 00-.68597.45998c-.2.19599-.35499.42398-.46698.68697l-.02.053-.022-.053a2.2429 2.2429 0 00-.46698-.68698 2.1479 2.1479 0 00-1.52293-.62697 2.10991 2.10991 0 00-.84197.167 2.2289 2.2289 0 00-.64197.41798v-.072a.46298.46298 0 00-.46198-.46298H.53398a.46298.46298 0 000 .92596h2.54889L.091 14.84985a.46198.46198 0 00-.091.27499v.30198c0 .256.207.46298.46298.46298h3.44985a.46198.46198 0 00.46198-.42998 2.1689 2.1689 0 001.34695.47198c.44598 0 .84396-.12 1.19494-.35998.283-.192.50698-.43098.66998-.71997v.62597c0 .127.043.235.13.32199a.43598.43598 0 00.32398.132c.12 0 .22399-.044.31598-.132a.42698.42698 0 00.138-.32199V13.8579h-.002l.002-.003H7.36069a.43998.43998 0 00-.41799.28699l-.074.152a1.23395 1.23395 0 01-.45997.53197 1.23395 1.23395 0 01-.68697.197c-.168 0-.32999-.031-.48498-.095a1.17495 1.17495 0 01-.39999-.27 1.38194 1.38194 0 01-.26998-.39998 1.16495 1.16495 0 01-.1-.47698v-.40598h4.02783v-1.37494a1.23695 1.23695 0 01.36498-.87796 1.23995 1.23995 0 01.88996-.36499c.167 0 .32899.032.48398.095.155.065.289.154.39999.27.112.11499.19999.24898.26898.39997.067.151.102.311.102.47798v3.47686c0 .12799.043.23599.13.32298a.43798.43798 0 00.32398.132c.12 0 .224-.044.31599-.132a.43098.43098 0 00.137-.32299v-.62297a2.1439 2.1439 0 001.86791 1.07795c.29399 0 .57398-.056.83697-.168.26199-.11099.49298-.26398.69297-.45997a2.11191 2.11191 0 00.48398-.73297l.018.047c.111.26199.26699.48998.46598.68697.19999.195.42798.34799.68697.45998.25799.11.53997.167.84296.167a2.1469 2.1469 0 001.52294-.62698c.19499-.196.35098-.42498.46698-.68697l.024-.06.024.06c.115.26199.26998.48998.46598.68697a2.1439 2.1439 0 001.52393.62697c.29398 0 .57397-.056.83696-.168a2.2199 2.2199 0 00.69297-.45997 2.11691 2.11691 0 00.63498-1.52194v-1.78192a2.07991 2.07991 0 00-.173-.83696zM1.15995 14.96485l2.4199-3.25886c-.012.096-.02.194-.02.29399v1.77992c0 .296.058.57398.174.83797.05399.123.11799.23899.18998.34698zm5.81775-2.49989H4.4678v-.46498a1.24195 1.24195 0 01.76498-1.14695c.15199-.064.31498-.096.48998-.096.16799 0 .32998.032.48398.095.15599.065.28998.154.39998.26999.112.115.19999.24899.26999.39998.068.151.1.31099.1.47798zm8.05766 1.31594a1.24895 1.24895 0 01-1.25395 1.24295c-.168 0-.32898-.032-.48498-.096a1.16795 1.16795 0 01-.39998-.26999 1.37594 1.37594 0 01-.26899-.39998 1.15895 1.15895 0 01-.1-.47698v-1.78092a1.23995 1.23995 0 011.25495-1.24295c.16599 0 .32798.032.48198.095.15599.065.28998.154.39998.26999.112.115.201.24899.26999.39998.067.152.101.31099.101.47798zm4.02783 0c0 .167-.033.32599-.1.47798a1.37994 1.37994 0 01-.27.39999 1.15995 1.15995 0 01-.39998.26998 1.25995 1.25995 0 01-.48397.094 1.23195 1.23195 0 01-.88997-.36398 1.24195 1.24195 0 01-.36598-.87796v-1.78093c0-.16699.035-.32598.102-.47798a1.39994 1.39994 0 01.26998-.39998 1.15995 1.15995 0 01.39999-.26999 1.26995 1.26995 0 01.48398-.095 1.24995 1.24995 0 01.88996.36499 1.24995 1.24995 0 01.36398.87796zm4.02782 0a1.22395 1.22395 0 01-.36398.87797c-.116.116-.24999.20499-.39998.26998a1.24995 1.24995 0 01-.48998.094 1.26995 1.26995 0 01-.48498-.095 1.16895 1.16895 0 01-.39999-.26998 1.37994 1.37994 0 01-.26998-.39999 1.15695 1.15695 0 01-.1-.47698v-1.78092a1.23995 1.23995 0 011.25494-1.24295c.167 0 .32799.032.48298.095.156.065.29.154.39999.27.112.11499.20099.24898.26998.39997.067.152.1.311.1.47798v1.77993z"/></svg>'
+
+
+def deliverable_marks(item):
+    """Return official monochrome marks matching the license and host named in a deliverable."""
+    marks = []
+    if re.search(r"Apache 2\.0", item):
+        marks.append(f'<span title="Apache 2.0">{LOGO_APACHE}</span>')
+    if re.search(r"GitHub", item):
+        marks.append(f'<span title="GitHub">{LOGO_GITHUB}</span>')
+    if re.search(r"\bCC(?:\s+BY|\s*0)\b", item):
+        marks.append(f'<span title="Creative Commons">{LOGO_CC}</span>')
+    if re.search(r"Zenodo", item):
+        marks.append(f'<span title="Zenodo">{LOGO_ZENODO}</span>')
+    return "".join(marks)
+
+
+def roadmap_html(schedule, deliverables, period):
+    total = len(schedule)
+    months = []
+    for n, (month, year, text) in enumerate(schedule, 1):
+        cls = " is-first" if n == 1 else " is-last" if n == total else ""
+        months.append(
+            f'<li class="tl-step{cls}">'
+            f'<div class="tl-top"><span class="tl-n mono">{n:02d}</span>'
+            f'<h4 class="tl-m">{esc(month)} <span>{esc(year)}</span></h4></div>'
+            f'<div class="tl-rail" aria-hidden="true"><i class="tl-dot"></i></div>'
+            f'<p class="tl-p">{inline_md(text)}</p></li>'
+        )
     cards = []
     for n, item in enumerate(deliverables, 1):
         licence = re.search(LICENCE, item).group(0)
+        marks = deliverable_marks(item)
         cards.append(
-            f'<li class="obj"><span class="obj-n mono">D{n}</span><div class="obj-body"><p class="lab obj-lic">{esc(licence)}</p><p>{inline_md(item)}</p></div></li>'
+            f'<li class="deliv">'
+            f'<div class="deliv-top"><div class="deliv-id"><span class="deliv-n mono">D{n}</span>'
+            f'<span class="lab deliv-lic">{esc(licence)}</span></div>'
+            f'<div class="deliv-marks">{marks}</div></div>'
+            f'<p class="deliv-p">{inline_md(item)}</p></li>'
         )
     artifacts = "".join(f"<div><dt><code>{esc(name)}</code></dt><dd>{inline_md(text[0].upper() + text[1:])}</dd></div>" for name, text in readme_artifacts())
-    return f"""<div class="ledger">
-<div class="ledger-col"><h3 class="sub-h">Schedule</h3><ol class="objectives">{months}</ol></div>
-<div class="ledger-col"><h3 class="sub-h">What exists at the end</h3><ol class="objectives">{"".join(cards)}</ol></div>
+    return f"""<div class="road-block">
+<div class="road-head"><h3 class="sub-h">Schedule</h3><p class="lab">{esc(period)}</p></div>
+<ol class="tl">{"".join(months)}</ol>
+</div>
+<div class="road-block">
+<div class="road-head"><h3 class="sub-h">What exists at the end</h3><p class="lab">Open licenses &amp; DOI archives</p></div>
+<ol class="deliv-grid">{"".join(cards)}</ol>
 </div>
 <div class="rd">
 <p class="lab">Running today, v{esc(json.loads((EXAMPLES / DEMOS[0]["out"] / ".labnote.json").read_text())["version"])}</p>
@@ -1023,9 +1059,9 @@ def page():
     <div class="plate bar-in">
       <a class="wordmark" href="#top" aria-label="git-labnote home">{mark()}<span>GIT-LABNOTE</span></a>
       <nav class="bar-nav" aria-label="Sections">
-        <a href="#demo">Demo</a>
-        <a href="#pipeline">Pipeline</a>
         <a href="#video">Tour</a>
+        <a href="#pipeline">Pipeline</a>
+        <a href="#demo">Demo</a>
         <a href="#roadmap">Roadmap</a>
         <a href="{REPO_URL}" target="_blank" rel="noopener">GitHub</a>
         <a href="/proposal.pdf?v={pdf_ver}" target="_blank" rel="noopener">Proposal PDF</a>
@@ -1052,8 +1088,8 @@ def page():
             <p class="hero-lede">AI writes the analysis code. Keep the lab notebook.</p>
             <p class="hero-sub">git-labnote turns local AI coding sessions into a short, privacy-scrubbed notebook entry in your repository: what was asked, what was decided, what was rejected, and what a human checked.</p>
             <div class="hero-acts">
-              <a class="btn" href="#demo">Inspect live demo</a>
-              <a class="btn btn-soft" href="#video">Interactive tour</a>
+              <a class="btn" href="#video">Interactive tour</a>
+              <a class="btn btn-soft" href="#demo">Inspect live demo</a>
               <a class="btn btn-soft" href="/proposal.pdf?v={pdf_ver}" target="_blank" rel="noopener">Read 5-page PDF</a>
             </div>
           </div>
@@ -1142,14 +1178,49 @@ def page():
       </div>
     </section>
 
+    <section class="sec sec-tight" id="video" aria-labelledby="videoTitle">
+      <div class="plate sec-in">
+        <header class="rail">
+          <p class="lab rail-n">01 / 50-second walkthrough</p>
+          <h2 class="rail-h" id="videoTitle"><span>The whole loop</span> <span>in 50 seconds.</span></h2>
+        </header>
+        <div class="intro">
+          <p>One climate-science session, from the raw transcript to the paragraph a journal asks for.</p>
+        </div>
+        <figure class="film">
+          <div class="film-frame">
+            <i class="x" aria-hidden="true"></i><i class="x" aria-hidden="true"></i><i class="x" aria-hidden="true"></i><i class="x" aria-hidden="true"></i>
+            {walkthrough_html()}
+          </div>
+          <figcaption class="film-cap">
+            <p class="lab">Fig. 03 / 9 interactive steps · hover any bar or click to jump</p>
+            <ol class="steps">{steps}</ol>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="sec sec-tight" id="pipeline" aria-labelledby="howTitle">
+      <div class="plate sec-in">
+        <header class="rail">
+          <p class="lab rail-n">02 / Deterministic pipeline</p>
+          <h2 class="rail-h" id="howTitle"><span>Three steps.</span> <span>Zero uploads.</span></h2>
+        </header>
+        <div class="intro">
+          <p>The redactor is fixed patterns in the Python standard library, with no network calls. Pulling decisions out of a messy chat is heuristic and will miss nuance, so the entry is plain Markdown you are meant to correct before a release.</p>
+        </div>
+        {pipeline_html()}
+      </div>
+    </section>
+
     <section class="well" id="demo" aria-labelledby="demoTitle">
       <div class="plate">
         <header class="rail">
-          <p class="lab rail-n">01 / Live provenance artifact</p>
+          <p class="lab rail-n">03 / Live provenance artifact</p>
           <h2 class="rail-h" id="demoTitle"><span>Real sessions.</span> <span>Real output.</span></h2>
         </header>
         <div class="intro">
-          <p class="lab">Fig. 03 / Live, in your browser</p>
+          <p class="lab">Fig. 04 / Live, in your browser</p>
           <p>Three sample sessions from three agents. Apply the redactor to the local transcript, then tick the sign-off box on the committed notebook entry. The RO-Crate record and the journal disclosure change with it.</p>
         </div>
 
@@ -1167,41 +1238,6 @@ def page():
       </div>
     </section>
 
-    <section class="sec" id="pipeline" aria-labelledby="howTitle">
-      <div class="plate sec-in">
-        <header class="rail">
-          <p class="lab rail-n">02 / Deterministic pipeline</p>
-          <h2 class="rail-h" id="howTitle"><span>Three steps.</span> <span>Zero uploads.</span></h2>
-        </header>
-        <div class="intro">
-          <p>The redactor is fixed patterns in the Python standard library, with no network calls. Pulling decisions out of a messy chat is heuristic and will miss nuance, so the entry is plain Markdown you are meant to correct before a release.</p>
-        </div>
-        {pipeline_html()}
-      </div>
-    </section>
-
-    <section class="sec sec-tight" id="video" aria-labelledby="videoTitle">
-      <div class="plate sec-in">
-        <header class="rail">
-          <p class="lab rail-n">03 / 50-second walkthrough</p>
-          <h2 class="rail-h" id="videoTitle"><span>The whole loop</span> <span>in 50 seconds.</span></h2>
-        </header>
-        <div class="intro">
-          <p>One climate-science session, from the raw transcript to the paragraph a journal asks for.</p>
-        </div>
-        <figure class="film">
-          <div class="film-frame">
-            <i class="x" aria-hidden="true"></i><i class="x" aria-hidden="true"></i><i class="x" aria-hidden="true"></i><i class="x" aria-hidden="true"></i>
-            {walkthrough_html()}
-          </div>
-          <figcaption class="film-cap">
-            <p class="lab">Fig. 04 / 9 interactive steps · hover any bar or click to jump</p>
-            <ol class="steps">{steps}</ol>
-          </figcaption>
-        </figure>
-      </div>
-    </section>
-
     <section class="sec" id="roadmap" aria-labelledby="roadTitle">
       <div class="plate sec-in">
         <header class="rail">
@@ -1211,7 +1247,7 @@ def page():
         <div class="intro">
           <p>Proposed to the Research Software Catalyst Fund for {period}. Everything ships open: <a href="{REPO_URL}" target="_blank" rel="noopener">Apache 2.0 on GitHub</a>, CC BY 4.0 and CC0 on Zenodo.</p>
         </div>
-        {roadmap_html(schedule, deliverables)}
+        {roadmap_html(schedule, deliverables, period)}
       </div>
     </section>
   </main>
