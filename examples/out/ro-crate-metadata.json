@@ -1,0 +1,126 @@
+{
+  "@context": "https://w3id.org/ro/crate/1.1/context",
+  "@graph": [
+    {
+      "@id": "ro-crate-metadata.json",
+      "@type": "CreativeWork",
+      "conformsTo": {
+        "@id": "https://w3id.org/ro/crate/1.1"
+      },
+      "about": {
+        "@id": "./"
+      }
+    },
+    {
+      "@id": "./",
+      "@type": "Dataset",
+      "name": "boreal-temp-example",
+      "description": "Research software repository with AI decision provenance for boreal-temp-example.",
+      "hasPart": [
+        {
+          "@id": "PROVENANCE.md"
+        },
+        {
+          "@id": "~/projects/boreal-temp/src/anomalies.py"
+        },
+        {
+          "@id": "~/projects/boreal-temp/src/config.py"
+        }
+      ],
+      "mentions": [
+        {
+          "@id": "#decision-9c791517765c"
+        }
+      ]
+    },
+    {
+      "@id": "PROVENANCE.md",
+      "@type": "File",
+      "name": "AI Decision Provenance Lab Notebook",
+      "encodingFormat": "text/markdown"
+    },
+    {
+      "@id": "~/projects/boreal-temp/src/anomalies.py",
+      "@type": [
+        "File",
+        "SoftwareSourceCode"
+      ],
+      "name": "~/projects/boreal-temp/src/anomalies.py"
+    },
+    {
+      "@id": "~/projects/boreal-temp/src/config.py",
+      "@type": [
+        "File",
+        "SoftwareSourceCode"
+      ],
+      "name": "~/projects/boreal-temp/src/config.py"
+    },
+    {
+      "@id": "#agent-claude-code-claude-sonnet-5-5",
+      "@type": "SoftwareApplication",
+      "name": "claude-code (claude-sonnet-5-5)",
+      "softwareVersion": "claude-sonnet-5-5"
+    },
+    {
+      "@id": "#decision-9c791517765c",
+      "@type": "CreateAction",
+      "name": "AI-assisted change uncommitted",
+      "description": "Help me compute 1991-2020 monthly temperature anomalies from ERA5 station CSVs using ~/data/raw_stations.csv. Authenticate downloads with api_key=[REDACTED_SECRET] and contact [REDACTED_EMAIL] if mirror [REDACTED_IP] times out.",
+      "startTime": "2026-12-18T09:10:00Z",
+      "endTime": "2026-12-18T09:15:30Z",
+      "actionStatus": "http://schema.org/PotentialActionStatus",
+      "instrument": [
+        {
+          "@id": "#agent-claude-code-claude-sonnet-5-5"
+        }
+      ],
+      "object": {
+        "@id": "#intent-9c791517765c"
+      },
+      "result": [
+        {
+          "@id": "~/projects/boreal-temp/src/anomalies.py"
+        },
+        {
+          "@id": "~/projects/boreal-temp/src/config.py"
+        }
+      ],
+      "additionalProperty": [
+        {
+          "@type": "PropertyValue",
+          "name": "humanVerified",
+          "value": false
+        },
+        {
+          "@type": "PropertyValue",
+          "name": "keyDecisions",
+          "value": [
+            "Help me compute 1991-2020 monthly temperature anomalies from ERA5 station CSVs using ~/data/raw_stations.csv.",
+            "I will use a 30-year 1991-2020 baseline window and compute anomalies via a robust median seasonal cycle so sensor spikes do not skew monthly averages."
+          ]
+        },
+        {
+          "@type": "PropertyValue",
+          "name": "alternativesRejected",
+          "value": [
+            "I skipped linear gap interpolation because three Arctic stations have gaps longer than 14 days, and avoided dropping stations with fewer than 25 years of data until we inspect coverage.",
+            "Please set the outlier threshold to 4.0 MAD instead of 3.0 standard deviations, and also skip plotting until tests pass.",
+            "Updated the filter to use a 4.0 MAD outlier threshold rather than 3.0 standard deviations.",
+            "Recorded the baseline parameter in src/config.py and excluded station plotting from this commit."
+          ]
+        },
+        {
+          "@type": "PropertyValue",
+          "name": "redactionCounts",
+          "value": "{\"custom\": 0, \"emails\": 1, \"ips\": 1, \"paths\": 1, \"secrets\": 2}"
+        }
+      ]
+    },
+    {
+      "@id": "#intent-9c791517765c",
+      "@type": "CreativeWork",
+      "name": "Redacted prompt intent for uncommitted",
+      "text": "Help me compute 1991-2020 monthly temperature anomalies from ERA5 station CSVs using ~/data/raw_stations.csv. Authenticate downloads with api_key=[REDACTED_SECRET] and contact [REDACTED_EMAIL] if mirror [REDACTED_IP] times out."
+    }
+  ]
+}
