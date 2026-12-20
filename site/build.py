@@ -704,37 +704,33 @@ def demo_html(d, first):
     return f"""<div class="demo" id="demo-{k}" data-demo="{k}" data-file="{esc(d["session"])}" data-meta="{esc(json.dumps(meta))}" data-others="{sum(x["human_verified"] for x in d["records"][:-1])}" data-total="{len(d["records"])}"{"" if first else " hidden"}>
 <div class="bench">
 <div class="bench-col">
-<section class="cell cell-raw" aria-label="Local session transcript">
+<section class="cell cell-raw" aria-label="Raw local transcript">
 <header class="cell-head">
-<div><h3 class="cell-title">Local session transcript</h3><p class="cell-sub mono">{esc(d["session"])} · {len(d["turns"])} turns · 0 B uploaded</p></div>
+<div class="cell-kicker"><span class="step-no">01</span><div><h3 class="cell-title">Raw local transcript</h3><p class="cell-sub">Stays on your laptop. Red marks are stripped before git ever sees it.</p></div></div>
 <button type="button" class="btn btn-paper toggle" aria-pressed="false"><span>Apply local redactor</span></button>
 </header>
-<p class="cell-tip"><b>Step 1 · Stays on your laptop.</b> The raw AI chat log. Red highlights show secrets, emails, and file paths the redactor strips before anything hits git.</p>
 <div class="tally" aria-label="Redaction audit counts">{cells}</div>
 <div class="transcript">{turns}</div>
 </section>
-<section class="cell cell-crate" aria-label="RO-Crate metadata">
+<section class="cell cell-crate" aria-label="Archive metadata">
 <header class="cell-head">
-<div><h3 class="cell-title">ro-crate-metadata.json</h3><p class="cell-sub mono">RO-Crate 1.1 JSON-LD · {len(graph)} graph entities</p></div>
+<div class="cell-kicker"><span class="step-no">03</span><div><h3 class="cell-title">Archive metadata</h3><p class="cell-sub">RO-Crate 1.1 JSON-LD linking the AI model to each edited file for Zenodo.</p></div></div>
 </header>
-<p class="cell-tip"><b>Step 3 · For Zenodo &amp; archives.</b> Standard RO-Crate 1.1 metadata linking the AI model to each edited file so repositories can index it.</p>
 <p class="readout mono"><span>actionStatus <b data-live="status">PotentialActionStatus</b></span><span>humanVerified <b data-live="verified">false</b></span></p>
 <div class="json mono" tabindex="0" aria-label="ro-crate-metadata.json">{json_html(d["crate"])}</div>
 </section>
 </div>
 <div class="bench-col">
-<section class="cell cell-prov" aria-label="Committed PROVENANCE.md">
+<section class="cell cell-prov" aria-label="Committed lab notebook">
 <header class="cell-head">
-<div><h3 class="cell-title">Committed to the repository</h3><p class="cell-sub mono">PROVENANCE.md · {len(d["records"])} recorded {"entry" if len(d["records"]) == 1 else "entries"} · {d["total"]} items redacted locally</p></div>
+<div class="cell-kicker"><span class="step-no">02</span><div><h3 class="cell-title">Committed lab notebook</h3><p class="cell-sub">Saved to git as PROVENANCE.md. Tick the box once a human checks the code.</p></div></div>
 </header>
-<p class="cell-tip"><b>Step 2 · Committed to git.</b> A short Markdown notebook of what the AI chose and rejected. Tick the sign-off box once a person checks the code and outputs.</p>
 {provenance_html(d)}
 </section>
 <section class="cell cell-disc" aria-label="Journal disclosure">
 <header class="cell-head">
-<div><h3 class="cell-title">Journal disclosure</h3><p class="cell-sub mono">labnote disclosure · labnote cff --write</p></div>
+<div class="cell-kicker"><span class="step-no">04</span><div><h3 class="cell-title">Journal disclosure</h3><p class="cell-sub">Journals ask authors to declare AI use. Copy straight into your Methods section.</p></div></div>
 </header>
-<p class="cell-tip"><b>Step 4 · For your paper.</b> Journals like Nature, Science, and JOSS ask authors to declare AI use. Copy this straight into your Methods section and CITATION.cff.</p>
 {disclosure_html(d)}
 </section>
 </div>
@@ -803,9 +799,8 @@ FIG_CAPTURE = """<svg viewBox="0 0 240 110" fill="none">
 <path d="M138.5 30.5H178M138.5 55.5H178M138.5 80.5H178" class="dash thin" />
 <circle cx="138.5" cy="30.5" r="6" class="node" /><circle cx="138.5" cy="80.5" r="6" class="node" />
 </g>
-<path d="M58.5 21.5H92.5V55.5H116M58.5 55.5H116M58.5 89.5H92.5V55.5" class="flow-wire" />
-<circle cx="138.5" cy="55.5" r="7.5" class="fill-ink pulse-node" />
-<rect x="114" y="51.5" width="8" height="8" class="fill pulse-sq" />
+<circle cx="138.5" cy="55.5" r="7.5" class="fill-ink" />
+<rect x="114" y="51.5" width="8" height="8" class="fill" />
 <g class="lbl">
 <text x="32.5" y="25">.jsonl</text><text x="32.5" y="59">.json</text><text x="32.5" y="93">.md</text>
 <text x="183" y="33.5" class="start">a41c0de</text><text x="183" y="58.5" class="start">post-commit</text><text x="183" y="83.5" class="start">9f02b17</text>
@@ -817,10 +812,9 @@ FIG_REDACT = """<svg viewBox="0 0 240 110" fill="none">
 <rect x="6.5" y="8.5" width="96" height="94" /><rect x="137.5" y="8.5" width="96" height="94" />
 <path d="M16 24.5H92M16 38.5H44M72 38.5H92M16 52.5H92M16 66.5H30M62 66.5H92M16 80.5H92M16 94.5H58" class="thin" />
 <path d="M147 24.5H223M147 38.5H175M203 38.5H223M147 52.5H223M147 66.5H161M193 66.5H223M147 80.5H223M147 94.5H189" class="thin" />
-<path d="M102.5 55.5H128M122 49.5L128 55.5L122 61.5" class="xfer" />
+<path d="M102.5 55.5H128M122 49.5L128 55.5L122 61.5" />
 </g>
-<line x1="14" y1="13" x2="14" y2="98" class="scan-bar" />
-<rect x="46" y="34" width="24" height="9" class="fill red-glow" /><rect x="32" y="62" width="28" height="9" class="fill red-glow" />
+<rect x="46" y="34" width="24" height="9" class="fill" /><rect x="32" y="62" width="28" height="9" class="fill" />
 <rect x="177" y="34" width="24" height="9" class="fill-ink" /><rect x="163" y="62" width="28" height="9" class="fill-ink" />
 <g class="lbl"><text x="54.5" y="6">RAW</text><text x="185.5" y="6">COMMITTED</text></g>
 </svg>"""
@@ -835,9 +829,8 @@ FIG_ARCHIVE = """<svg viewBox="0 0 240 110" fill="none">
 <path d="M180.5 55.5H192.5V21.5H202M192.5 55.5V89.5H202" />
 <rect x="202.5" y="10.5" width="31" height="22" /><rect x="202.5" y="78.5" width="31" height="22" />
 </g>
-<path d="M98.5 55.5H134M180.5 55.5H192.5V21.5H202M192.5 55.5V89.5H202" class="flow-wire flow-out" />
-<rect x="130" y="51.5" width="8" height="8" class="fill pulse-sq" />
-<path d="M18.5 87.5L21 90L25 84.5" class="tick draw-tick" />
+<rect x="130" y="51.5" width="8" height="8" class="fill" />
+<path d="M18.5 87.5L21 90L25 84.5" class="tick" />
 <g class="lbl"><text x="158.5" y="59">ACTION</text><text x="218" y="25">APP</text><text x="218" y="93">CODE</text><text x="52.5" y="6">PROVENANCE.md</text><text x="170" y="6">RO-CRATE 1.1</text></g>
 </svg>"""
 
@@ -1099,8 +1092,6 @@ def page():
           <dl class="camp-meta" id="campMeta"></dl>
         </div>
 
-        <div class="annunciator" id="annunciator" aria-live="polite"><span class="ann-head" id="annHead"></span><span class="ann-detail mono" id="annDetail"></span></div>
-
         {"".join(demo_html(d, i == 0) for i, d in enumerate(demos))}
 
         <footer class="well-foot mono">
@@ -1166,7 +1157,7 @@ def page():
       <div class="base-row">
         <a class="base-site" href="{ORIGIN}/">git-labnote.org</a>
         <a class="btn btn-paper" href="/proposal.pdf?v={pdf_ver}" target="_blank" rel="noopener">Read 5-page PDF</a>
-        <a class="btn btn-paper" href="{REPO_URL}" target="_blank" rel="noopener">View on GitHub</a>
+        <a class="btn btn-paper btn-gh" href="{REPO_URL}" target="_blank" rel="noopener"><svg class="gh-mark" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"/></svg>View on GitHub</a>
         <p class="lab base-note">The full plan, budget and schedule are in the five-page proposal.</p>
       </div>
       <dl class="entity">
@@ -1175,7 +1166,6 @@ def page():
         <div class="entity-row"><dt class="lab">Redaction test corpus</dt><dd>CC0 <span class="entity-note">Zenodo, with DOI</span></dd></div>
         <div class="entity-row"><dt class="lab">Author</dt><dd>Keith Baumwald <span class="entity-note">Applying as an individual</span></dd></div>
       </dl>
-      <p class="lab base-end"><span>© 2026 Keith Baumwald</span><span>Apache 2.0 · CC BY 4.0 · CC0</span></p>
     </div>
   </footer>
 
