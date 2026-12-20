@@ -363,14 +363,14 @@ b{font-weight:700}
 .folio i{display:inline-block;width:4.5pt;height:4.5pt;margin-right:5pt;background:var(--verm)}
 
 .band{position:relative;z-index:1;flex:1;min-height:__BAND_MIN__in;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;background:var(--ink);color:var(--paper);padding:.46in .68in .4in}
-.band-art{position:absolute;right:.34in;top:50%;width:2.36in;height:2.36in;transform:translateY(-50%)}
+.band-art{position:absolute;right:.24in;top:50%;width:2.18in;height:2.18in;transform:translateY(-50%)}
 .band-top{position:relative;display:grid;grid-template-columns:1.15in 2.7in;column-gap:.3in;align-items:start}
 .wm{display:flex;align-items:center;gap:5pt;font:900 9.6pt/1 var(--font-ui);font-stretch:112%;letter-spacing:.02em;white-space:nowrap}
 .wm svg{flex:none}
 .for{font:500 6.8pt/1.4 var(--font-mono);font-stretch:80%;letter-spacing:.08em;text-transform:uppercase;color:var(--paper)}
-h1{position:relative;margin:14pt 0 0;font:900 31.5pt/.92 var(--font-ui);font-stretch:100%;letter-spacing:-.026em;text-transform:uppercase}
+h1{position:relative;margin:14pt 0 0;font:900 25pt/.94 var(--font-ui);font-stretch:100%;letter-spacing:-.026em;text-transform:uppercase}
 h1 span{display:block;white-space:nowrap}
-h1 .out{color:var(--ink);letter-spacing:-.004em;-webkit-text-stroke:.034em var(--paper);paint-order:stroke fill}
+h1 .out{font-family:var(--font-ui);color:var(--ink);letter-spacing:-.004em;-webkit-text-stroke:.034em var(--paper);paint-order:stroke fill}
 .who-line{position:relative;display:grid;grid-template-columns:auto auto;justify-content:start;column-gap:.3in;margin:14pt 0 0;font:600 8.6pt/1.4 var(--font-ui)}
 .who-line span{padding-top:6pt;border-top:1.4pt solid var(--paper)}
 
@@ -434,8 +434,8 @@ tbody tr:last-child td b{font:800 1em/1 var(--font-ui)}
 .ledger span{font:600 5.9pt/1 var(--font-ui);font-stretch:88%;letter-spacing:.09em;text-transform:uppercase;color:var(--well-muted)}
 .commit{font:700 8.6pt/1.3 var(--font-report)}
 .commit .sha{margin-right:5pt;padding:1pt 3.5pt;background:#1D1B17;color:#FEFDFA;font:600 6.4pt var(--font-mono);font-stretch:82%;vertical-align:.1em}
-.out{font-family:var(--font-report)}
-.out .audit{font:400 6.2pt/1.45 var(--font-mono);font-stretch:82%;color:#57534B}
+.st-b.out{font-family:var(--font-report)}
+.st-b.out .audit{font:400 6.2pt/1.45 var(--font-mono);font-stretch:82%;color:#57534B}
 .tick{display:flex;align-items:center;gap:5pt;font:700 7.6pt/1.3 var(--font-ui)}
 .box{width:8.5pt;height:8.5pt;border:1.2pt solid #1D1B17;background:#fff;flex:none}
 .crate{margin-top:6pt;padding-top:6pt;border-top:1px solid #CFCABF;font:400 6.1pt/1.55 var(--font-mono);font-stretch:82%}
