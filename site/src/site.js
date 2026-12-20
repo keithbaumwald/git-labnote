@@ -252,6 +252,125 @@
   });
   if (keys.length) select(keys[0].getAttribute("data-demo"));
 
+  // ---------- Interactive HTML walkthrough deck ----------
+  var deckViewport = $("deckViewport");
+  var deckTemplate = $("deckTemplate");
+  if (deckViewport && deckTemplate && deckViewport.attachShadow) {
+    var shadow = deckViewport.attachShadow({ mode: "open" });
+    shadow.appendChild(deckTemplate.content.cloneNode(true));
+    var stage = one(".deck-stage", shadow);
+    var slideEls = all(".slide", shadow);
+    var segs = all(".deck-seg");
+    var stepBtns = all(".step-btn");
+    var playBtn = $("deckPlay");
+    var playLbl = one(".deck-play-lbl", playBtn);
+    var prevBtn = $("deckPrev");
+    var nextBtn = $("deckNext");
+    var nowEl = $("deckNow");
+    var barsWrap = one(".deck-bars");
+    var tourSec = $("video");
+    var totalSlides = slideEls.length;
+    var deckIdx = 0;
+    var deckPlaying = !still.matches;
+    var deckInView = false;
+    var deckHovered = false;
+    var deckElapsed = 0;
+    var deckLast = 0;
+    var deckRaf = 0;
+
+    var scaleDeck = function () {
+      var w = deckViewport.clientWidth;
+      if (w && stage) stage.style.transform = "scale(" + (w / 1280) + ")";
+    };
+
+    var pad2 = function (n) { return (n < 10 ? "0" : "") + n; };
+
+    var deckGo = function (next) {
+      deckIdx = ((next % totalSlides) + totalSlides) % totalSlides;
+      deckElapsed = 0;
+      slideEls.forEach(function (el, i) { el.classList.toggle("is-on", i === deckIdx); });
+      segs.forEach(function (seg, i) {
+        seg.classList.toggle("is-done", i < deckIdx);
+        seg.classList.toggle("is-on", i === deckIdx);
+        seg.setAttribute("aria-selected", String(i === deckIdx));
+        seg.style.setProperty("--p", i < deckIdx ? "1" : i === deckIdx && still.matches ? "1" : "0");
+      });
+      stepBtns.forEach(function (btn, i) { btn.classList.toggle("is-on", i === deckIdx); });
+      if (nowEl && segs[deckIdx]) {
+        nowEl.textContent = pad2(deckIdx + 1) + " / " + pad2(totalSlides) + " \u00b7 " + segs[deckIdx].getAttribute("data-chapter");
+      }
+    };
+
+    var syncPlayBtn = function () {
+      if (!playBtn) return;
+      playBtn.setAttribute("aria-pressed", String(deckPlaying));
+      playBtn.setAttribute("aria-label", deckPlaying ? "Pause walkthrough" : "Play walkthrough");
+      if (playLbl) playLbl.textContent = deckPlaying ? "Pause" : "Play";
+    };
+
+    var deckTick = function (now) {
+      deckRaf = 0;
+      if (!deckPlaying || !deckInView || deckHovered || document.hidden || still.matches) {
+        deckLast = 0;
+        return;
+      }
+      if (!deckLast) deckLast = now;
+      var dt = Math.min(now - deckLast, 200);
+      deckLast = now;
+      deckElapsed += dt;
+      var dur = (Number(segs[deckIdx].getAttribute("data-sec")) || 5) * 1000;
+      if (deckElapsed >= dur) {
+        deckGo(deckIdx + 1);
+      } else {
+        segs[deckIdx].style.setProperty("--p", (deckElapsed / dur).toFixed(4));
+      }
+      deckRaf = requestAnimationFrame(deckTick);
+    };
+
+    var deckStart = function () {
+      if (!deckRaf && deckPlaying && deckInView && !deckHovered && !document.hidden && !still.matches) {
+        deckLast = 0;
+        deckRaf = requestAnimationFrame(deckTick);
+      }
+    };
+
+    segs.forEach(function (seg, i) {
+      seg.addEventListener("click", function () { deckGo(i); deckStart(); });
+    });
+    stepBtns.forEach(function (btn, i) {
+      btn.addEventListener("click", function () { deckGo(i); deckStart(); });
+    });
+    if (prevBtn) prevBtn.addEventListener("click", function () { deckGo(deckIdx - 1); deckStart(); });
+    if (nextBtn) nextBtn.addEventListener("click", function () { deckGo(deckIdx + 1); deckStart(); });
+    if (playBtn) {
+      playBtn.addEventListener("click", function () {
+        deckPlaying = !deckPlaying;
+        syncPlayBtn();
+        deckStart();
+      });
+    }
+    [barsWrap, deckViewport].forEach(function (el) {
+      if (!el) return;
+      el.addEventListener("mouseenter", function () { deckHovered = true; });
+      el.addEventListener("mouseleave", function () { deckHovered = false; deckStart(); });
+    });
+    if (tourSec && "IntersectionObserver" in window) {
+      new IntersectionObserver(function (entries) {
+        deckInView = entries[0].isIntersecting;
+        deckStart();
+      }, { threshold: 0.25 }).observe(tourSec);
+    } else {
+      deckInView = true;
+    }
+    document.addEventListener("visibilitychange", deckStart);
+    if ("ResizeObserver" in window) new ResizeObserver(scaleDeck).observe(deckViewport);
+    else window.addEventListener("resize", scaleDeck);
+    scaleDeck();
+    deckGo(0);
+    syncPlayBtn();
+    deckStart();
+  }
+
   // ---------- Footer disc bounce ----------
   var baseDisc = $("baseDisc");
   if (baseDisc && !still.matches) {

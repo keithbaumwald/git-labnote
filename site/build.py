@@ -706,7 +706,7 @@ def demo_html(d, first):
 <div class="bench-col">
 <section class="cell cell-raw" aria-label="Raw local transcript">
 <header class="cell-head">
-<div class="cell-kicker"><span class="step-no">01</span><div><h3 class="cell-title">Raw local transcript</h3><p class="cell-sub">Stays on your laptop. Red marks are stripped before git ever sees it.</p></div></div>
+<div class="cell-kicker"><p class="step-label">Step 1</p><h3 class="cell-title">Raw local transcript</h3><p class="cell-sub">Stays on your laptop. Red marks are stripped before git ever sees it.</p></div>
 <button type="button" class="btn btn-paper toggle" aria-pressed="false"><span>Apply local redactor</span></button>
 </header>
 <div class="tally" aria-label="Redaction audit counts">{cells}</div>
@@ -714,7 +714,7 @@ def demo_html(d, first):
 </section>
 <section class="cell cell-crate" aria-label="Archive metadata">
 <header class="cell-head">
-<div class="cell-kicker"><span class="step-no">03</span><div><h3 class="cell-title">Archive metadata</h3><p class="cell-sub">RO-Crate 1.1 JSON-LD linking the AI model to each edited file for Zenodo.</p></div></div>
+<div class="cell-kicker"><p class="step-label">Step 3</p><h3 class="cell-title">Archive metadata</h3><p class="cell-sub">RO-Crate 1.1 JSON-LD linking the AI model to each edited file for Zenodo.</p></div>
 </header>
 <p class="readout mono"><span>actionStatus <b data-live="status">PotentialActionStatus</b></span><span>humanVerified <b data-live="verified">false</b></span></p>
 <div class="json mono" tabindex="0" aria-label="ro-crate-metadata.json">{json_html(d["crate"])}</div>
@@ -723,13 +723,13 @@ def demo_html(d, first):
 <div class="bench-col">
 <section class="cell cell-prov" aria-label="Committed lab notebook">
 <header class="cell-head">
-<div class="cell-kicker"><span class="step-no">02</span><div><h3 class="cell-title">Committed lab notebook</h3><p class="cell-sub">Saved to git as PROVENANCE.md. Tick the box once a human checks the code.</p></div></div>
+<div class="cell-kicker"><p class="step-label">Step 2</p><h3 class="cell-title">Committed lab notebook</h3><p class="cell-sub">Saved to git as PROVENANCE.md. Tick the box once a human checks the code.</p></div>
 </header>
 {provenance_html(d)}
 </section>
 <section class="cell cell-disc" aria-label="Journal disclosure">
 <header class="cell-head">
-<div class="cell-kicker"><span class="step-no">04</span><div><h3 class="cell-title">Journal disclosure</h3><p class="cell-sub">Journals ask authors to declare AI use. Copy straight into your Methods section.</p></div></div>
+<div class="cell-kicker"><p class="step-label">Step 4</p><h3 class="cell-title">Journal disclosure</h3><p class="cell-sub">Journals ask authors to declare AI use. Copy straight into your Methods section.</p></div>
 </header>
 {disclosure_html(d)}
 </section>
@@ -900,6 +900,69 @@ def json_ld(version):
     return json.dumps({"@context": "https://schema.org", "@graph": graph}, indent=2)
 
 
+DECK_SHADOW_CSS = """
+:host{display:block;width:100%;height:100%;font:400 19px/1.5 var(--font-ui);color:var(--ink);-webkit-font-smoothing:antialiased}
+.deck-stage{position:relative;width:1280px;height:720px;overflow:hidden;transform-origin:0 0;background:var(--paper)}
+.slide{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity .32s ease}
+.slide.is-on{opacity:1;pointer-events:auto;z-index:1}
+.caption{padding-top:0}
+"""
+
+
+def walkthrough_html():
+    """Render the 9-slide walkthrough as a native Shadow DOM deck with interactive bar tooltips."""
+    if str(SITE) not in sys.path:
+        sys.path.insert(0, str(SITE))
+    sys.modules.setdefault("build", sys.modules[__name__])
+    import build_video_frames as vf  # noqa: E402
+
+    built = vf.slides()
+    total = len(built)
+    slides_markup = []
+    bars_markup = []
+    for i, ((body, caption), chapter, sec) in enumerate(zip(built, CHAPTERS, vf.SECONDS)):
+        n = i + 1
+        dark = n in vf.DARK
+        on = " is-on" if i == 0 else ""
+        slides_markup.append(
+            f'<article class="slide{" dark" if dark else ""}{on}" data-slide="{i}">'
+            f'<header class="topbar"><div class="wordmark">{mark(24, WELL_INK if dark else INK)}<span>GIT-LABNOTE</span></div>'
+            f'<div class="where"><span class="chapter">{esc(chapter)}</span><span><b>{n:02d}</b> / {total:02d}</span></div></header>'
+            f'<div class="content">{body}</div>'
+            f'<footer class="caption"><p>{esc(caption)}</p></footer>'
+            f"</article>"
+        )
+        tip_align = " tip-left" if i <= 1 else " tip-right" if i >= total - 2 else ""
+        bars_markup.append(
+            f'<button type="button" class="deck-seg{" is-on" if i == 0 else ""}" role="tab" '
+            f'aria-selected="{"true" if i == 0 else "false"}" aria-label="Step {n}: {esc(chapter)}" '
+            f'data-slide="{i}" data-chapter="{esc(chapter)}" data-sec="{sec}">'
+            f'<span class="deck-track"><span class="deck-fill"></span></span>'
+            f'<span class="deck-tip{tip_align}" role="tooltip">'
+            f'<span class="deck-tip-head mono">{n:02d} / {esc(chapter)}</span>'
+            f'<span class="deck-tip-body">{esc(caption)}</span>'
+            f"</span></button>"
+        )
+
+    return f"""<div class="deck" id="deck">
+<div class="deck-viewport" id="deckViewport" aria-live="polite" aria-label="Interactive 9-step walkthrough"></div>
+<template id="deckTemplate"><style>{TOKENS}{vf.CSS}{DECK_SHADOW_CSS}</style><div class="deck-stage">{"".join(slides_markup)}</div></template>
+<div class="deck-bars" role="tablist" aria-label="Walkthrough steps">{"".join(bars_markup)}</div>
+<div class="deck-bar">
+<div class="deck-ctl">
+<button type="button" class="deck-btn" id="deckPlay" aria-pressed="true" aria-label="Pause walkthrough">
+<svg class="ic-pause" width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="2" y="1.5" width="3" height="9"/><rect x="7" y="1.5" width="3" height="9"/></svg>
+<svg class="ic-play" width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2.5 1.5L10.5 6L2.5 10.5Z"/></svg>
+<span class="deck-play-lbl">Pause</span>
+</button>
+<button type="button" class="deck-btn deck-sq" id="deckPrev" aria-label="Previous slide"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 2L4 6L8 10"/></svg></button>
+<button type="button" class="deck-btn deck-sq" id="deckNext" aria-label="Next slide"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 2L8 6L4 10"/></svg></button>
+</div>
+<p class="deck-now mono" id="deckNow">01 / {total:02d} · {esc(CHAPTERS[0])}</p>
+</div>
+</div>"""
+
+
 def page():
     demos = [load_demo(cfg) for cfg in DEMOS]
     first = demos[0]
@@ -913,7 +976,10 @@ def page():
         f'<span class="ck-name">{d["field"]}</span><span class="ck-spec mono">{d["agent"]} · {esc(Path(d["session"]).suffix)}</span></button>'
         for i, d in enumerate(demos)
     )
-    steps = "".join(f'<li><span class="mono">{n:02d}</span>{esc(c)}</li>' for n, c in enumerate(CHAPTERS, 1))
+    steps = "".join(
+        f'<li><button type="button" class="step-btn{" is-on" if i == 0 else ""}" data-slide="{i}"><span class="mono">{i + 1:02d}</span><span>{esc(c)}</span></button></li>'
+        for i, c in enumerate(CHAPTERS)
+    )
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -959,7 +1025,7 @@ def page():
       <nav class="bar-nav" aria-label="Sections">
         <a href="#demo">Demo</a>
         <a href="#pipeline">Pipeline</a>
-        <a href="#video">Video</a>
+        <a href="#video">Tour</a>
         <a href="#roadmap">Roadmap</a>
         <a href="{REPO_URL}" target="_blank" rel="noopener">GitHub</a>
         <a href="/proposal.pdf?v={pdf_ver}" target="_blank" rel="noopener">Proposal PDF</a>
@@ -987,7 +1053,7 @@ def page():
             <p class="hero-sub">git-labnote turns local AI coding sessions into a short, privacy-scrubbed notebook entry in your repository: what was asked, what was decided, what was rejected, and what a human checked.</p>
             <div class="hero-acts">
               <a class="btn" href="#demo">Inspect live demo</a>
-              <a class="btn btn-soft" href="#video">Watch 50s video</a>
+              <a class="btn btn-soft" href="#video">Interactive tour</a>
               <a class="btn btn-soft" href="/proposal.pdf?v={pdf_ver}" target="_blank" rel="noopener">Read 5-page PDF</a>
             </div>
           </div>
@@ -1126,10 +1192,10 @@ def page():
         <figure class="film">
           <div class="film-frame">
             <i class="x" aria-hidden="true"></i><i class="x" aria-hidden="true"></i><i class="x" aria-hidden="true"></i><i class="x" aria-hidden="true"></i>
-            <video controls playsinline preload="metadata" poster="demo-poster.png"><source src="demo.mp4" type="video/mp4" /></video>
+            {walkthrough_html()}
           </div>
           <figcaption class="film-cap">
-            <p class="lab">Fig. 04 / 0:50, captions only</p>
+            <p class="lab">Fig. 04 / 9 interactive steps · hover any bar or click to jump</p>
             <ol class="steps">{steps}</ol>
           </figcaption>
         </figure>
