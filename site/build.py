@@ -1154,6 +1154,7 @@ def page():
       <div class="plate hero-in">
         <p class="lab hero-fig">Fig. 01 / Local-first provenance CLI, v{esc(first["version"])}</p>
         <div class="hero-obj" id="heroObj">
+          <div class="hero-spin" id="heroSpin" role="img" tabindex="0" aria-label="Interactive commit cube. Drag or use arrow keys to spin."></div>
           <p class="lab hero-figb">Fig. 01B / Commit {esc(first["record"]["commit_sha"])}. One AI session, kept as a redacted notebook entry and an RO-Crate record.</p>
         </div>
         <h1 class="hero-h">

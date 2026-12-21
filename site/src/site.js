@@ -674,6 +674,7 @@
   var cv = $("heroMesh");
   var box = $("heroObj");
   if (!cv || !cv.getContext || !box) return;
+  var spinEl = $("heroSpin");
   var hero = cv.parentElement;
   var headOut = one(".hl-out", hero);
   var ctx = cv.getContext("2d");
@@ -683,7 +684,7 @@
   var W = 0, H = 0;
   var ROWS = 50;
   var CAM_Y = 3;
-  var raf = 0, last = 0, onScreen = true, t0 = 0;
+  var raf = 0, last = 0, prevNow = 0, onScreen = true, t0 = 0;
 
   // Commit prism: a record cube nested in a repository cube, threaded on a commit line.
   // P holds the points, B the structure (drawn heavier), E the detail, N the commit nodes.
@@ -694,6 +695,84 @@
     [0.06, 0.2, 0], [0.16, 0.34, 0], [0.24, 0.12, 0], [0.33, 0.3, 1], [0.41, 0.08, 0], [0.47, 0.25, 0],
     [0.52, 0.14, 0], [0.585, 0.33, 0], [0.63, 0.06, 0], [0.705, 0.42, 1], [0.93, 0.5, 0], [0.975, 0.3, 0],
   ];
+
+  // 3x3 rotation helpers so thumb/pointer dragging works in screen space without gimbal lock.
+  function matMul(a, b) {
+    return [
+      a[0] * b[0] + a[1] * b[3] + a[2] * b[6], a[0] * b[1] + a[1] * b[4] + a[2] * b[7], a[0] * b[2] + a[1] * b[5] + a[2] * b[8],
+      a[3] * b[0] + a[4] * b[3] + a[5] * b[6], a[3] * b[1] + a[4] * b[4] + a[5] * b[7], a[3] * b[2] + a[4] * b[5] + a[5] * b[8],
+      a[6] * b[0] + a[7] * b[3] + a[8] * b[6], a[6] * b[1] + a[7] * b[4] + a[8] * b[7], a[6] * b[2] + a[7] * b[5] + a[8] * b[8],
+    ];
+  }
+
+  function matVec(m, v) {
+    return [
+      m[0] * v[0] + m[1] * v[1] + m[2] * v[2],
+      m[3] * v[0] + m[4] * v[1] + m[5] * v[2],
+      m[6] * v[0] + m[7] * v[1] + m[8] * v[2],
+    ];
+  }
+
+  function matRotX(a) {
+    var c = Math.cos(a), s = Math.sin(a);
+    return [1, 0, 0, 0, c, -s, 0, s, c];
+  }
+
+  function matRotY(a) {
+    var c = Math.cos(a), s = Math.sin(a);
+    return [c, 0, s, 0, 1, 0, -s, 0, c];
+  }
+
+  function matRotZ(a) {
+    var c = Math.cos(a), s = Math.sin(a);
+    return [c, -s, 0, s, c, 0, 0, 0, 1];
+  }
+
+  // Rodrigues rotation around an axis in the screen XY plane (ax = vertical drag, ay = horizontal drag).
+  function matRotScreen(ax, ay) {
+    var ang = Math.hypot(ax, ay);
+    if (ang < 1e-6) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
+    var ux = ax / ang, uy = ay / ang;
+    var c = Math.cos(ang), s = Math.sin(ang), k = 1 - c;
+    return [
+      c + ux * ux * k, ux * uy * k, uy * s,
+      ux * uy * k, c + uy * uy * k, -ux * s,
+      -uy * s, ux * s, c,
+    ];
+  }
+
+  // Keep the orientation matrix orthonormal across long sessions.
+  function matOrtho(m) {
+    var x0 = m[0], x1 = m[3], x2 = m[6];
+    var lx = Math.hypot(x0, x1, x2) || 1;
+    x0 /= lx; x1 /= lx; x2 /= lx;
+    var y0 = m[1], y1 = m[4], y2 = m[7];
+    var dot = x0 * y0 + x1 * y1 + x2 * y2;
+    y0 -= dot * x0; y1 -= dot * x1; y2 -= dot * x2;
+    var ly = Math.hypot(y0, y1, y2) || 1;
+    y0 /= ly; y1 /= ly; y2 /= ly;
+    var z0 = x1 * y2 - x2 * y1;
+    var z1 = x2 * y0 - x0 * y2;
+    var z2 = x0 * y1 - x1 * y0;
+    return [x0, y0, z0, x1, y1, z1, x2, y2, z2];
+  }
+
+  // Interactive cube state: starts at the exact pose of the initial static frame (t = 14).
+  var prismMat = matMul(matRotZ(0.27), matMul(matRotX(0.36), matRotY(14 * 0.2)));
+  var ringA = 14 * 0.11;
+  var ringB = -14 * 0.08;
+  var markA = 14 * 0.32;
+  var spinWx = 0, spinWy = 0;
+  var ringVel = 0, dragCouple = 0;
+  var tiltX = 0, tiltY = 0;
+  var dragging = false, activePointerId = null;
+  var lastX = 0, lastY = 0, lastMoveTime = 0, dragStartTime = 0, dragMoved = 0;
+  var figCx = 0, figCy = 0, figR = 100;
+  var spinLayout = [0, 0, 0];
+
+  function isSpinActive() {
+    return dragging || Math.hypot(spinWx, spinWy) > 0.03 || Math.abs(tiltX) > 0.002 || Math.abs(tiltY) > 0.002 || Math.abs(ringVel) > 0.03;
+  }
 
   function ground(x, z, t) {
     return (
@@ -793,7 +872,67 @@
     ctx.globalAlpha = 1;
   }
 
-  function drawFigure(t) {
+  function stepPhysics(dt, now) {
+    if (dt <= 0) return;
+    var activeDrag = dragging && (now - lastMoveTime < 90);
+    if (!dragging) {
+      var spd = Math.hypot(spinWx, spinWy);
+      if (spd > 0.015) {
+        prismMat = matOrtho(matMul(matRotScreen(spinWx * dt, spinWy * dt), prismMat));
+        var damp = Math.exp(-dt * 1.9);
+        spinWx *= damp;
+        spinWy *= damp;
+      } else {
+        spinWx = 0;
+        spinWy = 0;
+      }
+      if (!still.matches) {
+        var idleBlend = Math.max(0, 1 - spd / 1.2);
+        if (idleBlend > 0) prismMat = matOrtho(matMul(prismMat, matRotY(0.2 * idleBlend * dt)));
+      }
+    }
+
+    var targetVel = dragging ? (activeDrag ? dragCouple : 0) : spinWy;
+    ringVel += (targetVel - ringVel) * Math.min(1, dt * 10);
+    if (Math.abs(ringVel) < 0.005 && !dragging) ringVel = 0;
+
+    var rawTx = (dragging ? (activeDrag ? spinWx : 0) : spinWx) * 0.015;
+    var rawTy = ringVel * 0.015;
+    var targetTx = Math.max(-0.14, Math.min(0.14, rawTx));
+    var targetTy = Math.max(-0.14, Math.min(0.14, rawTy));
+    tiltX += (targetTx - tiltX) * Math.min(1, dt * 8);
+    tiltY += (targetTy - tiltY) * Math.min(1, dt * 8);
+    if (!dragging && Math.abs(tiltX) < 0.0008) tiltX = 0;
+    if (!dragging && Math.abs(tiltY) < 0.0008) tiltY = 0;
+
+    var baseRate = still.matches ? 0 : 1;
+    var couple = Math.max(-2.4, Math.min(2.4, ringVel * 0.14));
+    ringA += (0.11 * baseRate + couple) * dt;
+    ringB += (-0.08 * baseRate - couple * 0.75) * dt;
+    markA += (0.32 * baseRate + couple * 1.25) * dt;
+  }
+
+  function syncSpinTarget(cx, cy, ox, oy, ringR) {
+    figCx = cx;
+    figCy = cy;
+    figR = ringR;
+    if (!spinEl) return;
+    var pad = ringR * 1.08;
+    var left = Math.round(cx - ox - pad);
+    var top = Math.round(cy - oy - pad);
+    var size = Math.round(pad * 2);
+    if (left !== spinLayout[0] || top !== spinLayout[1] || size !== spinLayout[2]) {
+      spinLayout[0] = left;
+      spinLayout[1] = top;
+      spinLayout[2] = size;
+      spinEl.style.left = left + "px";
+      spinEl.style.top = top + "px";
+      spinEl.style.width = size + "px";
+      spinEl.style.height = size + "px";
+    }
+  }
+
+  function drawFigure() {
     var hr = hero.getBoundingClientRect();
     var br = box.getBoundingClientRect();
     var ox = br.left - hr.left, oy = br.top - hr.top, ow = br.width, oh = br.height;
@@ -817,24 +956,25 @@
       var hl = headOut.getBoundingClientRect();
       if (hl.bottom - hr.top > cy - ringR) cx = Math.min(ox + ow - ringR - 4, Math.max(cx, hl.right - hr.left + ringR * 0.62));
     }
+    syncSpinTarget(cx, cy, ox, oy, ringR);
 
-    track(cx, cy, u, 3.55, 1.22, -0.34, t * 0.11, VERM, 0.95);
-    track(cx, cy, u, 4.15, 1.05, 0.42, -t * 0.08, "rgb(" + INK + ")", 0.85);
+    var rxA = 1.22 + tiltX, rzA = -0.34 + tiltY;
+    var rxB = 1.05 - tiltX * 0.7, rzB = 0.42 + tiltY * 0.8;
+    track(cx, cy, u, 3.55, rxA, rzA, ringA, VERM, 0.95);
+    track(cx, cy, u, 4.15, rxB, rzB, ringB, "rgb(" + INK + ")", 0.85);
 
     // marker riding the ink ring
-    var ma = t * 0.32;
-    var mv = rot([Math.cos(ma) * 4.25, 0, Math.sin(ma) * 4.25], 0, 1.05, 0.42);
+    var mv = rot([Math.cos(markA) * 4.25, 0, Math.sin(markA) * 4.25], 0, rxB, rzB);
     ctx.fillStyle = "rgb(" + INK + ")";
     ctx.beginPath();
     ctx.arc(cx + mv[0] * u, cy + mv[1] * u, wide ? 5 : 3.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // commit prism: a slow, steady yaw
-    var ry = t * 0.2;
+    // commit prism: interactive trackball orientation + gentle idle yaw
     var pts = PRISM.P.map(function (v) {
-      var q = rot(v, ry, 0.36, 0.27);
+      var q = matVec(prismMat, v);
       var k = 1 + q[2] * 0.03;
-      return [cx + q[0] * u * k, cy - q[1] * u * k];
+      return [cx + q[0] * u * k, cy - q[1] * u * k, q[2]];
     });
     ctx.strokeStyle = "rgb(" + INK + ")";
     ctx.lineJoin = "round";
@@ -849,38 +989,163 @@
       }
       ctx.stroke();
     });
-    // commit nodes on the line: parent and child open, this commit solid
+    // commit nodes on the line: back-to-front so nearer nodes stay crisp while tumbling
     ctx.lineWidth = wide ? 1.7 : 1.25;
-    PRISM.N.forEach(function (n) {
-      var p = pts[n[0]];
-      ctx.fillStyle = n[1] ? "rgb(" + INK + ")" : PAPER;
+    var nodes = PRISM.N.map(function (n) {
+      return { p: pts[n[0]], solid: !!n[1] };
+    }).sort(function (a, b) { return a.p[2] - b.p[2]; });
+    nodes.forEach(function (n) {
+      ctx.fillStyle = n.solid ? (dragging ? VERM : "rgb(" + INK + ")") : PAPER;
       ctx.beginPath();
-      ctx.arc(p[0], p[1], u * 0.2, 0, Math.PI * 2);
+      ctx.arc(n.p[0], n.p[1], u * 0.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     });
   }
 
   function frame(now) {
+    var dt = prevNow ? Math.min(Math.max((now - prevNow) / 1000, 0), 0.05) : 0;
+    prevNow = now;
+    stepPhysics(dt, now);
     var t = still.matches ? 14 : (now - t0) / 1000 + 14;
     ctx.clearRect(0, 0, W, H);
     drawMesh(t);
     drawMarks();
-    drawFigure(t);
+    drawFigure();
   }
 
   function loop(now) {
     raf = 0;
-    if (!onScreen || document.hidden || still.matches) return;
-    if (now - last >= 32) {
+    if (!onScreen || document.hidden) { prevNow = 0; return; }
+    if (still.matches && !isSpinActive()) { prevNow = 0; return; }
+    if (isSpinActive() || now - last >= 32) {
       last = now;
       frame(now);
     }
-    raf = requestAnimationFrame(loop);
+    if (!still.matches || isSpinActive()) raf = requestAnimationFrame(loop);
   }
 
   function start() {
-    if (!raf && onScreen && !document.hidden && !still.matches) raf = requestAnimationFrame(loop);
+    if (!raf && onScreen && !document.hidden && (!still.matches || isSpinActive())) {
+      prevNow = 0;
+      raf = requestAnimationFrame(loop);
+    }
+  }
+
+  if (spinEl) {
+    // Prevent iOS Safari scroll hijack when thumb grabs the cube inside the ring.
+    spinEl.addEventListener("touchstart", function (e) {
+      if (e.touches && e.touches.length === 1) e.preventDefault();
+    }, { passive: false });
+
+    spinEl.addEventListener("pointerdown", function (e) {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (dragging) return;
+      dragging = true;
+      activePointerId = e.pointerId;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      dragStartTime = performance.now();
+      lastMoveTime = dragStartTime;
+      dragMoved = 0;
+      spinWx = 0;
+      spinWy = 0;
+      dragCouple = 0;
+      spinEl.classList.add("is-grabbing");
+      if (spinEl.setPointerCapture) {
+        try { spinEl.setPointerCapture(e.pointerId); } catch (err) {}
+      }
+      frame(dragStartTime);
+      start();
+    });
+
+    spinEl.addEventListener("pointermove", function (e) {
+      if (!dragging || e.pointerId !== activePointerId) return;
+      var now = performance.now();
+      var dx = e.clientX - lastX;
+      var dy = e.clientY - lastY;
+      if (!dx && !dy) return;
+      dragMoved += Math.hypot(dx, dy);
+      var sens = 1.85 / Math.max(figR, 52);
+      var ax = dy * sens;
+      var ay = dx * sens;
+      prismMat = matOrtho(matMul(matRotScreen(ax, ay), prismMat));
+      var dtMove = Math.max((now - lastMoveTime) / 1000, 0.004);
+      if (dtMove < 0.12) {
+        var instWx = ax / dtMove;
+        var instWy = ay / dtMove;
+        var spd = Math.hypot(instWx, instWy);
+        if (spd > 18) { instWx *= 18 / spd; instWy *= 18 / spd; }
+        spinWx = spinWx * 0.42 + instWx * 0.58;
+        spinWy = spinWy * 0.42 + instWy * 0.58;
+        dragCouple = Math.max(-14, Math.min(14, spinWy));
+      } else {
+        spinWx = 0;
+        spinWy = 0;
+        dragCouple = 0;
+      }
+      lastX = e.clientX;
+      lastY = e.clientY;
+      lastMoveTime = now;
+      if (still.matches) frame(now);
+      else start();
+    });
+
+    var endDrag = function (e) {
+      if (!dragging || e.pointerId !== activePointerId) return;
+      var now = performance.now();
+      dragging = false;
+      activePointerId = null;
+      dragCouple = 0;
+      spinEl.classList.remove("is-grabbing");
+      if (spinEl.releasePointerCapture) {
+        try { spinEl.releasePointerCapture(e.pointerId); } catch (err) {}
+      }
+      if (still.matches) {
+        spinWx = 0;
+        spinWy = 0;
+        if (dragMoved < 6 && e.type === "pointerup") {
+          prismMat = matOrtho(matMul(matRotScreen(0.18, 0.48), prismMat));
+        }
+        frame(now);
+        return;
+      }
+      if (now - lastMoveTime > 90) {
+        spinWx = 0;
+        spinWy = 0;
+      } else if (dragMoved < 6 && now - dragStartTime < 260 && e.type === "pointerup") {
+        // Quick tap gives the cube a playful spin impulse.
+        var hr = hero.getBoundingClientRect();
+        var relX = (e.clientX - (hr.left + figCx)) / Math.max(figR, 40);
+        var relY = (e.clientY - (hr.top + figCy)) / Math.max(figR, 40);
+        spinWy = (relX < -0.15 ? -1 : 1) * 5.8;
+        spinWx = -relY * 2.4 + 0.9;
+      }
+      start();
+    };
+
+    spinEl.addEventListener("pointerup", endDrag);
+    spinEl.addEventListener("pointercancel", endDrag);
+    spinEl.addEventListener("lostpointercapture", endDrag);
+
+    spinEl.addEventListener("keydown", function (e) {
+      var stepX = 0, stepY = 0;
+      if (e.key === "ArrowLeft") stepY = -1;
+      else if (e.key === "ArrowRight") stepY = 1;
+      else if (e.key === "ArrowUp") stepX = -1;
+      else if (e.key === "ArrowDown") stepX = 1;
+      else if (e.key === " " || e.key === "Enter") { stepX = 0.25; stepY = 1; }
+      else return;
+      e.preventDefault();
+      if (still.matches) {
+        prismMat = matOrtho(matMul(matRotScreen(stepX * 0.42, stepY * 0.42), prismMat));
+        frame(performance.now());
+      } else {
+        spinWx = Math.max(-16, Math.min(16, spinWx + stepX * 5.2));
+        spinWy = Math.max(-16, Math.min(16, spinWy + stepY * 5.2));
+        start();
+      }
+    });
   }
 
   function resize() {
@@ -900,10 +1165,14 @@
   if ("IntersectionObserver" in window) {
     new IntersectionObserver(function (entries) {
       onScreen = entries[0].isIntersecting;
+      if (!onScreen) prevNow = 0;
       start();
     }).observe(hero);
   }
-  document.addEventListener("visibilitychange", start);
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) prevNow = 0;
+    start();
+  });
   if (still.addEventListener) still.addEventListener("change", function () { frame(performance.now()); start(); });
   start();
 })();

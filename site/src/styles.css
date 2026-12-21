@@ -394,6 +394,28 @@ code {
   pointer-events: none;
 }
 
+.hero-spin {
+  position: absolute;
+  z-index: 1;
+  border-radius: 50%;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.hero-spin.is-grabbing {
+  cursor: grabbing;
+}
+
+.hero-spin:focus-visible {
+  outline: 2px solid var(--verm);
+  outline-offset: 4px;
+}
+
 .hero-figb {
   position: absolute;
   right: 0;
