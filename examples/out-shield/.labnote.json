@@ -1,0 +1,8 @@
+{
+  "version": "0.1.0",
+  "repo_name": "port-tenders",
+  "repo_url": "https://github.com/keithbaumwald/git-labnote",
+  "profile": "shield",
+  "provenance_file": "PROVENANCE.md",
+  "ro_crate_file": "ro-crate-metadata.json"
+}

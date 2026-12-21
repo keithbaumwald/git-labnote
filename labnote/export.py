@@ -111,13 +111,19 @@ def render_provenance_md(records: list[DecisionEntry], repo_name: str) -> str:
             lines.append("- None recorded.")
         lines.append("")
         rc = r.redaction_counts
-        red_summary = (
-            f"secrets={rc.get('secrets', 0)}, "
-            f"emails={rc.get('emails', 0)}, "
-            f"paths={rc.get('paths', 0)}, "
-            f"ips={rc.get('ips', 0)}, "
-            f"custom={rc.get('custom', 0)}"
+        parts = []
+        if "opsec" in rc:
+            parts.append(f"opsec={rc.get('opsec', 0)}")
+        parts.extend(
+            [
+                f"secrets={rc.get('secrets', 0)}",
+                f"emails={rc.get('emails', 0)}",
+                f"paths={rc.get('paths', 0)}",
+                f"ips={rc.get('ips', 0)}",
+                f"custom={rc.get('custom', 0)}",
+            ]
         )
+        red_summary = ", ".join(parts)
         lines.append(f"- Redaction audit: {red_summary}")
         if r.human_verified:
             note_suffix = f" ({r.verification_notes})" if r.verification_notes else ""

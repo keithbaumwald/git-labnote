@@ -114,7 +114,12 @@ def _unique_preserve(items: list[str]) -> list[str]:
     return out
 
 
-def _normalize_file_path(raw: str, repo_root: Path, extra_patterns: list[str] | None) -> str:
+def _normalize_file_path(
+    raw: str,
+    repo_root: Path,
+    extra_patterns: list[str] | None,
+    profile: str = "default",
+) -> str:
     candidate = raw.strip()
     try:
         resolved_root = repo_root.resolve()
@@ -126,7 +131,7 @@ def _normalize_file_path(raw: str, repo_root: Path, extra_patterns: list[str] | 
                 pass
     except OSError:
         pass
-    redacted, _ = redact_text(candidate, extra_patterns)
+    redacted, _ = redact_text(candidate, extra_patterns, profile=profile)
     return redacted
 
 
@@ -171,6 +176,7 @@ def distill_sessions(
     extra_patterns: list[str] | None = None,
     explicit_sessions: bool = False,
     verify_human_note: str | None = None,
+    profile: str = "default",
 ) -> DecisionEntry:
     """Scrub sessions locally and distill one structured DecisionEntry."""
     ctx = git_context(repo_root)
@@ -185,6 +191,8 @@ def distill_sessions(
     )
 
     counts = {"secrets": 0, "emails": 0, "paths": 0, "ips": 0, "custom": 0}
+    if profile == "shield":
+        counts["opsec"] = 0
     agents: list[str] = []
     models: list[str] = []
     session_ids: list[str] = []
@@ -204,14 +212,14 @@ def distill_sessions(
         if sess.ended_at:
             ends.append(sess.ended_at)
         for fp in sess.files_touched:
-            touched_files.append(_normalize_file_path(fp, repo_root, extra_patterns))
+            touched_files.append(_normalize_file_path(fp, repo_root, extra_patterns, profile=profile))
 
         for turn in sess.turns:
             if turn.model:
                 models.append(turn.model)
             if not turn.text:
                 continue
-            safe_text, delta = redact_text(turn.text, extra_patterns)
+            safe_text, delta = redact_text(turn.text, extra_patterns, profile=profile)
             _merge_counts(counts, delta)
 
             if turn.role == "user":
@@ -227,7 +235,7 @@ def distill_sessions(
 
     all_files = _unique_preserve(
         [
-            _normalize_file_path(f, repo_root, extra_patterns)
+            _normalize_file_path(f, repo_root, extra_patterns, profile=profile)
             for f in (git_files + touched_files)
             if not f.startswith(".labnote")
             and f not in ("PROVENANCE.md", "ro-crate-metadata.json")
@@ -240,17 +248,17 @@ def distill_sessions(
             intent_raw = intent_raw[:257].rstrip() + "..."
         intent_summary = intent_raw
     elif commit_subject:
-        intent_summary, delta = redact_text(commit_subject, extra_patterns)
+        intent_summary, delta = redact_text(commit_subject, extra_patterns, profile=profile)
         _merge_counts(counts, delta)
     else:
         intent_summary = "AI-assisted session recorded without explicit prompt text."
 
-    safe_subject, subj_delta = redact_text(commit_subject, extra_patterns)
+    safe_subject, subj_delta = redact_text(commit_subject, extra_patterns, profile=profile)
     _merge_counts(counts, subj_delta)
 
     safe_note = ""
     if verify_human_note:
-        safe_note, note_delta = redact_text(verify_human_note, extra_patterns)
+        safe_note, note_delta = redact_text(verify_human_note, extra_patterns, profile=profile)
         _merge_counts(counts, note_delta)
 
     digest_input = f"{commit_sha}|{'|'.join(sorted(session_ids))}|{intent_summary}"

@@ -56,10 +56,20 @@ sys.path.insert(0, str(REPO))
 from labnote.adapters import load_session  # noqa: E402
 from labnote.redact import (  # noqa: E402
     EMAIL_PATTERN,
+    GPS_COORDS_PATTERN,
     HOME_PATH_PATTERNS,
     IPV4_PATTERN,
+    IPV6_CANDIDATE_PATTERN,
+    MATRIX_HANDLE_PATTERN,
+    MESSENGER_LABELED_PATTERN,
+    ONION_PATTERN,
+    PGP_GROUPED_PATTERN,
+    PGP_LABELED_PATTERN,
+    PHONE_E164_PATTERN,
+    PRIVATE_KEY_HEADER_PATTERN,
     SECRET_PATTERNS,
     _is_redactable_ipv4,
+    _is_redactable_ipv6,
     load_ignore_patterns,
     redact_text,
     scan_leaks,
@@ -70,8 +80,33 @@ DEMOS = [
     {"key": "bio", "field": "Bioinformatics", "agent": "Codex CLI", "session": "sample_codex_rnaseq.jsonl", "out": "out-bio"},
     {"key": "econ", "field": "Economics", "agent": "Cursor", "session": "sample_cursor_econ.md", "out": "out-econ"},
 ]
+SHIELD_DEMO = {
+    "key": "shield",
+    "field": "Investigative Desk",
+    "agent": "Claude Code",
+    "session": "sample_press_osint.jsonl",
+    "out": "out-shield",
+    "profile": "shield",
+}
 KINDS = ["secrets", "emails", "paths", "ips", "custom"]
+SHIELD_KINDS = ["opsec", "secrets", "emails", "paths", "ips", "custom"]
 QUICKSTART = ["labnote init --repo . --hook", "labnote capture --repo .", "labnote verify --repo ."]
+SHIELD_QUICKSTART = [
+    "labnote init --repo . --profile shield --pre-commit",
+    "labnote capture --repo .",
+    "labnote verify --repo .",
+    "labnote audit-logs --repo .",
+]
+SHIELD_TICKER = [
+    "0 B uploaded",
+    "Tor .onion redactor",
+    "PGP & Signal scrubber",
+    "GPS & IPv6 leak gate",
+    "Blocking pre-commit hook",
+    "Local transcript purge",
+    "Python stdlib only",
+    "Apache 2.0",
+]
 CHAPTERS = [
     "The problem",
     "A raw session",
@@ -335,7 +370,7 @@ def cross(x, y, r=4.5, color=INK, width=1.2):
 _OPEN, _CLOSE, _BASE = "", "", 0xE100
 
 
-def mark_leaks(text, extra=()):
+def mark_leaks(text, extra=(), profile="default"):
     """Split text into (kind, raw, redacted) segments; kind is None for plain text.
 
     This walks the redactor's own patterns in the redactor's own order, so the
@@ -361,6 +396,26 @@ def mark_leaks(text, extra=()):
         return match.group(1) + match.group(2) + stash("secrets", match.group(3), "[REDACTED_SECRET]") + match.group(4)
 
     out = text
+    if profile == "shield":
+        out = PRIVATE_KEY_HEADER_PATTERN.sub(lambda m: stash("opsec", m.group(0), "[REDACTED_PRIVATE_KEY]"), out)
+        out = ONION_PATTERN.sub(lambda m: stash("opsec", m.group(0), "[REDACTED_ONION]"), out)
+        out = PGP_GROUPED_PATTERN.sub(lambda m: stash("opsec", m.group(0), "[REDACTED_PGP]"), out)
+        out = PGP_LABELED_PATTERN.sub(
+            lambda m: m.group(1) + m.group(2) + stash("opsec", m.group(3), "[REDACTED_PGP]"), out
+        )
+        out = MATRIX_HANDLE_PATTERN.sub(lambda m: stash("opsec", m.group(0), "[REDACTED_HANDLE]"), out)
+        out = MESSENGER_LABELED_PATTERN.sub(
+            lambda m: m.group(0)
+            if m.group(3).startswith((_OPEN, "[REDACTED"))
+            else m.group(1) + m.group(2) + stash("opsec", m.group(3), "[REDACTED_HANDLE]"),
+            out,
+        )
+        out = PHONE_E164_PATTERN.sub(lambda m: stash("opsec", m.group(0), "[REDACTED_PHONE]"), out)
+        out = GPS_COORDS_PATTERN.sub(lambda m: stash("opsec", m.group(0), "[REDACTED_COORDS]"), out)
+        out = IPV6_CANDIDATE_PATTERN.sub(
+            lambda m: stash("ips", m.group(1), "[REDACTED_IP]") if _is_redactable_ipv6(m.group(1)) else m.group(0), out
+        )
+
     for pattern in SECRET_PATTERNS[:-1]:
         out = pattern.sub(token, out)
     out = SECRET_PATTERNS[-1].sub(assignment, out)
@@ -379,8 +434,8 @@ def mark_leaks(text, extra=()):
             segments.append(found[ord(part[1]) - _BASE])
         elif part:
             segments.append((None, part, part))
-    if "".join(s[2] for s in segments) != redact_text(text, list(extra))[0]:
-        sys.exit(f"marked spans disagree with labnote.redact for: {text[:60]!r}")
+    if "".join(s[2] for s in segments) != redact_text(text, list(extra), profile=profile)[0]:
+        sys.exit(f"marked spans disagree with labnote.redact ({profile}) for: {text[:60]!r}")
     return segments
 
 
@@ -400,11 +455,11 @@ def segments_html(segments, redacted=False):
 
 def bars(text):
     """Escape committed text and draw each [REDACTED_X] marker as a solid redaction block."""
-    return re.sub(r"\[REDACTED_[A-Z]+\]", lambda m: f'<span class="rx">{m.group(0)}</span>', esc(text))
+    return re.sub(r"\[REDACTED_[A-Z_]+\]", lambda m: f'<span class="rx">{m.group(0)}</span>', esc(text))
 
 
-def count_kinds(turns):
-    return {k: sum(1 for _, segs in turns for s in segs if s[0] == k) for k in KINDS}
+def count_kinds(turns, kinds=KINDS):
+    return {k: sum(1 for _, segs in turns for s in segs if s[0] == k) for k in kinds}
 
 
 def tail_from_leak(segments):
@@ -424,6 +479,8 @@ def tail_from_leak(segments):
 
 def load_demo(cfg):
     out = EXAMPLES / cfg["out"]
+    profile = cfg.get("profile", "default")
+    kinds = SHIELD_KINDS if profile == "shield" else KINDS
     extra = load_ignore_patterns(out)
     session = load_session(EXAMPLES / cfg["session"])
     records = json.loads((out / ".labnote" / "records.json").read_text())
@@ -431,12 +488,12 @@ def load_demo(cfg):
     provenance = (out / "PROVENANCE.md").read_text()
     settings = json.loads((out / ".labnote.json").read_text())
     record = records[-1]
-    turns = [(t, mark_leaks(t.text, extra)) for t in session.turns if t.text.strip()]
+    turns = [(t, mark_leaks(t.text, extra, profile=profile)) for t in session.turns if t.text.strip()]
 
-    counts = count_kinds(turns)
+    counts = count_kinds(turns, kinds=kinds)
     if counts != record["redaction_counts"]:
         sys.exit(f"{cfg['out']}: marked {counts}, but the recorded audit says {record['redaction_counts']}")
-    leaks = scan_leaks(provenance, extra) + scan_leaks(crate_text, extra)
+    leaks = scan_leaks(provenance, extra, profile=profile) + scan_leaks(crate_text, extra, profile=profile)
     if leaks:
         sys.exit(f"{cfg['out']}: committed files leak: {leaks}")
     if record["commit_sha"] not in provenance:
@@ -444,6 +501,8 @@ def load_demo(cfg):
 
     return {
         **cfg,
+        "profile": profile,
+        "kinds": kinds,
         "session_obj": session,
         "turns": turns,
         "counts": counts,
@@ -606,9 +665,9 @@ def posthog_snippet():
     return snippet
 
 
-def quickstart_html():
+def quickstart_html(commands=QUICKSTART):
     lines = []
-    for cmd in QUICKSTART:
+    for cmd in commands:
         prog, sub, *flags = cmd.split(" ")
         lines.append(
             f'<span class="p">$ </span><span class="c">{prog}</span> <span class="s">{sub}</span> <span class="f">{esc(" ".join(flags))}</span>'
@@ -622,8 +681,8 @@ def turn_html(turn, segments, agent):
     return f'<div class="turn"><div class="who"><b>{esc(who)}</b>{time}</div><div class="say">{segments_html(segments)}</div></div>'
 
 
-def audit_text(record):
-    return ", ".join(f"{k}={record['redaction_counts'][k]}" for k in KINDS)
+def audit_text(record, kinds=KINDS):
+    return ", ".join(f"{k}={record['redaction_counts'][k]}" for k in kinds if k in record["redaction_counts"])
 
 
 def provenance_html(d):
@@ -642,6 +701,13 @@ def provenance_html(d):
         return "<ul>" + "".join(f"<li>{bars(v)}</li>" for v in values) + "</ul>"
 
     checked = " checked" if r["human_verified"] else ""
+    kinds = d.get("kinds", KINDS)
+    if d.get("profile") == "shield":
+        signoff_title = "Human verified investigative logic and source safety"
+        signoff_sub = "The line the tool never fills in. Tick it once an editor checks the methodology and redactions."
+    else:
+        signoff_title = "Human verified scientific logic and outputs"
+        signoff_sub = "The one line the tool never fills in. Tick it and the RO-Crate record and the journal disclosure change with it."
     return f"""<article class="sheet">
 <header class="rpt-hdr"><strong>PROVENANCE.md</strong><span class="mono">{esc(d["repo_name"])} · git-labnote v{esc(d["version"])}</span></header>
 <h4>{esc(title)}</h4>
@@ -657,9 +723,9 @@ def provenance_html(d):
 <dt>Key decisions</dt><dd>{items(r["key_decisions"])}</dd>
 <dt>Alternatives rejected</dt><dd>{items(r["alternatives_rejected"])}</dd>
 </dl>
-<label class="signoff"><input type="checkbox"{checked} /><span><strong>Human verified scientific logic and outputs</strong>
-<small>The one line the tool never fills in. Tick it and the RO-Crate record and the journal disclosure change with it.</small></span></label>
-<footer class="rpt-ftr"><span class="mono">Redaction audit: {esc(audit_text(r))}</span><span class="ok">{d["leaks_found"]} leaks in committed files</span></footer>
+<label class="signoff"><input type="checkbox"{checked} /><span><strong>{signoff_title}</strong>
+<small>{signoff_sub}</small></span></label>
+<footer class="rpt-ftr"><span class="mono">Redaction audit: {esc(audit_text(r, kinds=kinds))}</span><span class="ok">{d["leaks_found"]} leaks in committed files</span></footer>
 </article>"""
 
 
@@ -692,15 +758,35 @@ def disclosure_html(d):
 
 def demo_html(d, first):
     k, r = d["key"], d["record"]
+    kinds = d.get("kinds", KINDS)
     turns = "".join(turn_html(t, segs, d["agent"]) for t, segs in d["turns"])
-    cells = "".join(f'<div><b data-count="{kind}">0</b><span class="legend">{kind}</span></div>' for kind in KINDS)
+    cells = "".join(f'<div><b data-count="{kind}">0</b><span class="legend">{kind}</span></div>' for kind in kinds)
+    tally_cls = "tally tally-6" if len(kinds) == 6 else "tally"
     models = ", ".join(r["models"])
-    graph = d["crate"]["@graph"]
     meta = [
         ("Session file", d["session"]),
         ("Agent and model", f'{d["agent"]} · {models}'),
         ("Commit", f'{r["commit_sha"]} · {r["commit_subject"]}'),
     ]
+    is_shield = d.get("profile") == "shield"
+    step2_title = "Committed methodology log" if is_shield else "Committed lab notebook"
+    step2_sub = (
+        "Saved to git as PROVENANCE.md. Tick the box once an editor verifies the logic and redactions."
+        if is_shield
+        else "Saved to git as PROVENANCE.md. Tick the box once a human checks the code."
+    )
+    step3_title = "Signed provenance manifest" if is_shield else "Archive metadata"
+    step3_sub = (
+        "Structured JSON-LD manifest ready for offline Ed25519 or OpenPGP verification by partner desks."
+        if is_shield
+        else "RO-Crate 1.1 JSON-LD linking the AI model to each edited file for Zenodo."
+    )
+    step4_title = "Editorial disclosure" if is_shield else "Journal disclosure"
+    step4_sub = (
+        "Plain-English methodology note for readers, fact-checkers, and legal review, with zero source leaks."
+        if is_shield
+        else "Journals ask authors to declare AI use. Copy straight into your Methods section."
+    )
     return f"""<div class="demo" id="demo-{k}" data-demo="{k}" data-file="{esc(d["session"])}" data-meta="{esc(json.dumps(meta))}" data-others="{sum(x["human_verified"] for x in d["records"][:-1])}" data-total="{len(d["records"])}"{"" if first else " hidden"}>
 <div class="bench">
 <div class="bench-col">
@@ -709,27 +795,27 @@ def demo_html(d, first):
 <div class="cell-kicker"><p class="step-label">Step 1</p><h3 class="cell-title">Raw local transcript</h3><p class="cell-sub">Stays on your laptop. Red marks are stripped before git ever sees it.</p></div>
 <button type="button" class="btn btn-paper toggle" aria-pressed="false"><span>Apply local redactor</span></button>
 </header>
-<div class="tally" aria-label="Redaction audit counts">{cells}</div>
+<div class="{tally_cls}" aria-label="Redaction audit counts">{cells}</div>
 <div class="transcript">{turns}</div>
 </section>
-<section class="cell cell-crate" aria-label="Archive metadata">
+<section class="cell cell-crate" aria-label="{step3_title}">
 <header class="cell-head">
-<div class="cell-kicker"><p class="step-label">Step 3</p><h3 class="cell-title">Archive metadata</h3><p class="cell-sub">RO-Crate 1.1 JSON-LD linking the AI model to each edited file for Zenodo.</p></div>
+<div class="cell-kicker"><p class="step-label">Step 3</p><h3 class="cell-title">{step3_title}</h3><p class="cell-sub">{step3_sub}</p></div>
 </header>
 <p class="readout mono"><span>actionStatus <b data-live="status">PotentialActionStatus</b></span><span>humanVerified <b data-live="verified">false</b></span></p>
 <div class="json mono" tabindex="0" aria-label="ro-crate-metadata.json">{json_html(d["crate"])}</div>
 </section>
 </div>
 <div class="bench-col">
-<section class="cell cell-prov" aria-label="Committed lab notebook">
+<section class="cell cell-prov" aria-label="{step2_title}">
 <header class="cell-head">
-<div class="cell-kicker"><p class="step-label">Step 2</p><h3 class="cell-title">Committed lab notebook</h3><p class="cell-sub">Saved to git as PROVENANCE.md. Tick the box once a human checks the code.</p></div>
+<div class="cell-kicker"><p class="step-label">Step 2</p><h3 class="cell-title">{step2_title}</h3><p class="cell-sub">{step2_sub}</p></div>
 </header>
 {provenance_html(d)}
 </section>
-<section class="cell cell-disc" aria-label="Journal disclosure">
+<section class="cell cell-disc" aria-label="{step4_title}">
 <header class="cell-head">
-<div class="cell-kicker"><p class="step-label">Step 4</p><h3 class="cell-title">Journal disclosure</h3><p class="cell-sub">Journals ask authors to declare AI use. Copy straight into your Methods section.</p></div>
+<div class="cell-kicker"><p class="step-label">Step 4</p><h3 class="cell-title">{step4_title}</h3><p class="cell-sub">{step4_sub}</p></div>
 </header>
 {disclosure_html(d)}
 </section>
@@ -921,8 +1007,8 @@ def pipeline_html():
     return f'<ol class="cells">{"".join(out)}</ol>'
 
 
-def ticker_html():
-    return "".join(f'<li>{esc(item)}<i class="x" aria-hidden="true"></i></li>' for item in TICKER)
+def ticker_html(items=TICKER):
+    return "".join(f'<li>{esc(item)}<i class="x" aria-hidden="true"></i></li>' for item in items)
 
 
 def json_ld(version):
@@ -1138,11 +1224,11 @@ def page():
       <a class="wordmark" href="#top" aria-label="git-labnote home">{mark()}<span>GIT-LABNOTE</span></a>
       <nav class="bar-nav" aria-label="Sections">
         <a href="#video">Tour</a>
-        <a href="#pipeline">Pipeline</a>
         <a href="#demo">Demo</a>
         <a href="#roadmap">Roadmap</a>
+        <a href="#extensions">Extensions</a>
         <a href="{REPO_URL}" target="_blank" rel="noopener">GitHub</a>
-        <a href="/proposal.pdf?v={pdf_ver}" target="_blank" rel="noopener">Proposal PDF</a>
+        <a href="/proposal.pdf?v={pdf_ver}" target="_blank" rel="noopener">PDF</a>
       </nav>
       <p class="bar-tele" aria-hidden="true"><span id="utc"></span><span class="tele-loc">Apache 2.0 · RO-Crate&nbsp;1.1</span></p>
     </div>
@@ -1329,11 +1415,41 @@ def page():
         {roadmap_html(schedule, deliverables, period)}
       </div>
     </section>
+
+    <section class="sec sec-tight" id="extensions" aria-labelledby="extTitle">
+      <div class="plate sec-in">
+        <header class="rail">
+          <p class="lab rail-n">05 / Domain extensions</p>
+          <h2 class="rail-h" id="extTitle"><span>One open core.</span> <span class="ho">Focused profiles.</span></h2>
+        </header>
+        <div class="intro">
+          <p>The core CLI stays minimal and dependency-free. Specialized open-source profiles build on the same local redaction engine for communities with stricter threat models or distinct workflows.</p>
+        </div>
+        <div class="ext-grid">
+          <a class="ext-card" href="/shield/">
+            <div>
+              <div class="ext-top"><span class="lab ext-tag">Active prototype · Apache 2.0</span><span class="mono lab">v{esc(first["version"])}</span></div>
+              <h3 class="ext-h">git-labnote Shield</h3>
+              <p class="ext-p">Source protection, OPSEC redaction (Tor .onion, PGP fingerprints, Signal and Matrix handles, GPS coordinates, IPv6), blocking pre-commit leak gates, and local transcript purge for investigative journalists and human-rights researchers.</p>
+            </div>
+            <div class="ext-foot"><code class="ext-cmd">labnote init --profile shield --pre-commit</code><span class="ext-go">Open Shield</span></div>
+          </a>
+          <div class="ext-card is-soon">
+            <div>
+              <div class="ext-top"><span class="lab ext-tag">Planned · Open standards</span><span class="mono lab">2027</span></div>
+              <h3 class="ext-h">Domain ecosystem profiles</h3>
+              <p class="ext-p">Upcoming community extensions built on the same local engine: native R and Quarto bindings for biostatistics and agricultural trials, plus geofence-scrubbing conservation profiles for field ecology teams.</p>
+            </div>
+            <div class="ext-foot"><code class="ext-cmd">Apache 2.0 · Zero telemetry</code><span class="lab">Roadmap</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="base" id="open">
     <div class="plate base-in">
-      <p class="lab">05 / Open by default</p>
+      <p class="lab">06 / Open by default</p>
       <p class="base-h"><span>Keep the <i class="base-disc" id="baseDisc" aria-hidden="true"></i></span> <span class="fo">lab notebook.</span></p>
       <div class="base-row">
         <a class="base-site" href="{ORIGIN}/">git-labnote.org</a>
@@ -1351,6 +1467,426 @@ def page():
   </footer>
 
   <script src="./site.js?v={js_ver}"></script>
+</body>
+</html>
+"""
+
+
+def shield_pipeline_html():
+    cells = [
+        (
+            "A / OPSEC Redact", "Shield profile · offline", FIG_REDACT, "Source-protection redaction",
+            "Extends the deterministic local scrubber to catch Tor <span class=\"mono\">.onion</span> URLs, PGP fingerprints, "
+            "Signal and Matrix handles, E.164 phone numbers, high-precision GPS coordinates, SSH keys, IPv6 relays, and custom "
+            "case aliases in <span class=\"mono\">.labnoteignore</span>.",
+        ),
+        (
+            "B / Block Leaks", "Pre-commit hook · CI gate", FIG_CAPTURE, "Hard pre-commit leak gate",
+            "Installs a blocking <span class=\"mono\">pre-commit</span> hook via <span class=\"mono\">labnote init --profile shield --pre-commit</span>. "
+            "Commits abort immediately if any protected pattern or raw agent transcript folder (<span class=\"mono\">.specstory</span>, "
+            "<span class=\"mono\">.claude</span>, <span class=\"mono\">.cursor</span>) enters the repository tree.",
+        ),
+        (
+            "C / Purge &amp; Verify", "audit-logs · Signed manifest", FIG_ARCHIVE, "Local log hygiene and audit trail",
+            "Inventories residual local AI session transcripts with <span class=\"mono\">labnote audit-logs</span> so reporters can "
+            "purge raw chats after distilling the safe methodology record, shrinking forensic exposure at border checks while keeping "
+            "a verifiable, human-signed audit trail.",
+        ),
+    ]
+    out = []
+    for label, spec, fig, title, text in cells:
+        out.append(
+            f'<li class="pcell"><div class="pcell-top"><p class="lab">{label}</p><p class="lab">{spec}</p></div>'
+            f'<div class="pcell-fig" aria-hidden="true"><i class="dot"></i><i class="x"></i>{fig}</div>'
+            f'<h3 class="pcell-h">{title}</h3><p class="pcell-p">{text}</p></li>'
+        )
+    return f'<ol class="cells">{"".join(out)}</ol>'
+
+
+def shield_strip_html():
+    cells = [
+        (
+            "SpecStory",
+            "Raw chat dump",
+            "Archives full AI transcripts into .specstory/ inside the repository. Raw transcript exposure: high (leaks source handles, paths, and tokens).",
+            False,
+        ),
+        (
+            "gitleaks / trufflehog",
+            "Cloud API keys only",
+            "Catches standard cloud credentials in commits. Does not parse AI session logs, scrub .onion/PGP/Signal/GPS metadata, or purge local agent caches.",
+            False,
+        ),
+        (
+            "git-labnote Shield",
+            "OPSEC scrubber + log purge",
+            "Deterministic source-protection redaction, blocking pre-commit leak gate, residual local transcript purge, and verifiable editorial sign-off.",
+            True,
+        ),
+    ]
+    out = []
+    for tool, value, sub, ours in cells:
+        out.append(
+            f'<div class="strip-cell{" is-ours" if ours else ""}"><dt class="lab">{esc(tool)}</dt>'
+            f'<dd class="strip-val">{esc(value)}</dd><dd class="strip-sub">{inline_md(sub)}</dd></div>'
+        )
+    return f'<dl class="strip">{"".join(out)}</dl>'
+
+
+def shield_page():
+    demo = load_demo(SHIELD_DEMO)
+    css_ver = hashlib.sha256((SITE / "src" / "styles.css").read_bytes()).hexdigest()[:8]
+    js_ver = hashlib.sha256((SITE / "src" / "site.js").read_bytes()).hexdigest()[:8]
+    title = "git-labnote Shield: source-safe AI provenance for investigative journalism and human rights"
+    desc = (
+        "An offline, open-source git-labnote extension that strips Tor .onion URLs, PGP fingerprints, Signal/Matrix handles, "
+        "GPS coordinates, and case aliases from AI coding transcripts, blocks leaks pre-commit, and purges residual local logs."
+    )
+    milestones = [
+        (
+            "Months 1 to 3",
+            "M1",
+            "Expand --profile shield across five coding agents with Cyrillic, Arabic, Farsi, and Spanish alias rules; harden blocking pre-commit hooks and cross-OS labnote audit-logs --purge; publish synthetic OPSEC Test Corpus v1.0.",
+        ),
+        (
+            "Months 4 to 5",
+            "M2",
+            "Ship offline Ed25519 and OpenPGP signed methodology manifests with SHA-256 script hashes, plus offline-first OPSEC and local-LLM pairing guides translated into Russian, Arabic, Farsi, and Spanish.",
+        ),
+        (
+            "Months 6 to 8",
+            "M3",
+            "Run paid three-week field pilots with four independent investigative journalism or HRD data teams operating in repressive contexts, alongside an independent digital-security and local-forensics red-team audit.",
+        ),
+        (
+            "Month 9",
+            "M4",
+            "Remediate all security audit findings and field usability issues, ship signed reproducible v1.0 releases under Apache 2.0, and distribute through GIJN, Access Now Helpline, and digital-security trainer networks.",
+        ),
+    ]
+    tl_items = []
+    for n, (when, tag, text) in enumerate(milestones, 1):
+        cls = " is-first" if n == 1 else " is-last" if n == len(milestones) else ""
+        tl_items.append(
+            f'<li class="tl-step{cls}">'
+            f'<div class="tl-top"><span class="tl-n mono">{tag}</span>'
+            f'<h4 class="tl-m">{esc(when)}</h4></div>'
+            f'<div class="tl-rail" aria-hidden="true"><i class="tl-dot"></i></div>'
+            f'<p class="tl-p">{esc(text)}</p></li>'
+        )
+    deliverables = [
+        ("Apache 2.0 on GitHub", "git-labnote Shield v1.0: hardened OPSEC redactor across 5 coding agents, blocking pre-commit leak gate, cross-OS local transcript purge, and signed methodology manifests."),
+        ("CC0", "Synthetic OPSEC Redaction Test Corpus v1.0 seeded with fake whistleblower handles, .onion drops, PGP keys, GPS fixes, and multilingual aliases so other tools can benchmark leak prevention safely."),
+        ("CC BY 4.0", "Offline-first OPSEC and local-LLM pairing quickstarts in English, Russian, Arabic, Farsi, and Spanish for investigative desks and digital-security trainers."),
+        ("CC BY 4.0", "Public field-pilot evaluation across four anonymized at-risk data teams plus the complete independent digital-security and local-forensics audit report."),
+    ]
+    deliv_cards = []
+    for n, (lic, text) in enumerate(deliverables, 1):
+        deliv_cards.append(
+            f'<li class="deliv">'
+            f'<div class="deliv-top"><div class="deliv-id"><span class="deliv-n mono">D{n}</span>'
+            f'<span class="lab deliv-lic">{esc(lic)}</span></div>'
+            f'<div class="deliv-marks">{deliverable_marks(lic)}</div></div>'
+            f'<p class="deliv-p">{esc(text)}</p></li>'
+        )
+    budget_rows = [
+        ("Software engineering, threat corpus, and documentation (90 days at $600/day)", "$54,000", False),
+        ("Paid field pilots with 4 at-risk investigative journalism / HRD data teams ($4,500 each)", "$18,000", False),
+        ("Independent digital-security and local-forensics red-team audit", "$15,000", False),
+        ("Multilingual OPSEC guide localization (RU, AR, FA, ES) and cross-OS test harness", "$8,000", False),
+        ("Indirect costs", "$0", False),
+        ("Total (9 months, deliverable-gated payment-on-delivery milestones)", "$95,000", True),
+    ]
+    budget_html = "".join(
+        f'<div{" class=\"is-total\"" if total else ""}><dt>{esc(label)}</dt><dd>{esc(amt)}</dd></div>'
+        for label, amt, total in budget_rows
+    )
+    key_btn = (
+        f'<button type="button" class="camp-key" data-demo="shield" aria-controls="demo-shield" aria-pressed="true">'
+        f'<span class="ck-name">{esc(demo["field"])}</span>'
+        f'<span class="ck-spec mono">{esc(demo["agent"])} · Shield profile</span></button>'
+    )
+    ld = json.dumps(
+        {
+            "@context": "https://schema.org",
+            "@type": "SoftwareApplication",
+            "name": "git-labnote Shield",
+            "url": f"{ORIGIN}/shield/",
+            "description": desc,
+            "applicationCategory": "SecurityApplication",
+            "operatingSystem": "macOS, Linux, Windows (Python 3.10+)",
+            "softwareVersion": demo["version"],
+            "license": "https://spdx.org/licenses/Apache-2.0",
+            "codeRepository": REPO_URL,
+            "isAccessibleForFree": True,
+            "creator": {"@type": "Person", "name": "Keith Baumwald"},
+        },
+        indent=2,
+    )
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{esc(title)}</title>
+  <meta name="description" content="{esc(desc)}" />
+  <meta name="author" content="Keith Baumwald" />
+  <meta name="theme-color" content="{PAPER}" />
+  <link rel="canonical" href="{ORIGIN}/shield/" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="git-labnote" />
+  <meta property="og:title" content="{esc(title)}" />
+  <meta property="og:description" content="{esc(desc)}" />
+  <meta property="og:url" content="{ORIGIN}/shield/" />
+  <meta property="og:image" content="{ORIGIN}/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="{esc(title)}" />
+  <meta name="twitter:description" content="{esc(desc)}" />
+  <meta name="twitter:image" content="{ORIGIN}/og.png" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+  <script type="application/ld+json">
+{ld}
+  </script>
+{posthog_snippet()}
+{FONTS}
+  <link rel="stylesheet" href="/styles.css?v={css_ver}" />
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="bar">
+    <div class="plate bar-in">
+      <a class="wordmark" href="/" aria-label="git-labnote home">{mark()}<span>GIT-LABNOTE</span></a>
+      <nav class="bar-nav" aria-label="Sections">
+        <a href="#threat">Threat</a>
+        <a href="#defense">Defense</a>
+        <a href="#demo">Demo</a>
+        <a href="#roadmap">Roadmap</a>
+        <a href="/">Core</a>
+        <a href="{REPO_URL}" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <p class="bar-tele" aria-hidden="true"><span id="utc"></span><span class="tele-loc">Shield Profile · Apache 2.0</span></p>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <canvas class="hero-canvas" id="heroMesh" aria-hidden="true"></canvas>
+      <div class="plate hero-in">
+        <p class="lab hero-fig">Fig. 01 / git-labnote Shield · OPSEC extension, v{esc(demo["version"])}</p>
+        <div class="hero-obj" id="heroObj">
+          <div class="hero-spin" id="heroSpin" role="img" tabindex="0" aria-label="Interactive commit cube. Drag or use arrow keys to spin."></div>
+          <p class="lab hero-figb">Fig. 01B / Commit {esc(demo["record"]["commit_sha"])}. One investigative AI session, scrubbed of 11 OPSEC and source identifiers before commit.</p>
+        </div>
+        <h1 class="hero-h">
+          <span class="hl">AI session</span>
+          <span class="hl hl-to"><i aria-hidden="true"></i>to</span>
+          <span class="hl hl-out">Source shield</span>
+        </h1>
+        <div class="hero-foot">
+          <div class="hero-say">
+            <p class="hero-lede">Verify AI-assisted investigations. Protect the sources behind them.</p>
+            <p class="hero-sub">git-labnote Shield is an offline, zero-dependency profile built on git-labnote for investigative journalists, OSINT desks, and human-rights researchers. It strips whistleblower metadata before commit, blocks raw agent folders, and audits residual local transcripts for safe purge.</p>
+            <div class="hero-acts">
+              <a class="btn" href="#demo">Inspect live demo</a>
+              <a class="btn btn-soft" href="#roadmap">9-month plan</a>
+              <a class="btn btn-soft" href="/">Core tool</a>
+            </div>
+          </div>
+          <div class="hero-side">
+            <div class="qs">
+              <div class="qs-head"><p class="lab">Shield quickstart</p><span class="mono qs-tag">Python 3.10+ · Air-gapped</span></div>
+              <pre class="mono">{quickstart_html(SHIELD_QUICKSTART)}</pre>
+              <div class="qs-foot">
+                <p class="mono">Zero network calls. Zero third-party packages. Runs offline.</p>
+                <button type="button" class="key key-icon key-paper" data-copy="{esc(chr(10).join(SHIELD_QUICKSTART))}" aria-label="Copy shield commands" title="Copy shield commands">
+                  <svg class="ic-copy" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <rect x="5.5" y="5.5" width="8.5" height="8.5" stroke="currentColor" stroke-width="1.5" />
+                    <path d="M10.5 5.5V2H2V10.5H5.5" stroke="currentColor" stroke-width="1.5" />
+                  </svg>
+                  <svg class="ic-ok" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M3 8.5L6.5 12L13.5 4.5" stroke="currentColor" stroke-width="1.8" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <dl class="hero-spec" aria-label="git-labnote Shield at a glance">
+              <div><dt class="lab">Uploaded</dt><dd>0 bytes</dd></div>
+              <div><dt class="lab">Dependencies</dt><dd>0</dd></div>
+              <div><dt class="lab">Profile</dt><dd>Shield OPSEC</dd></div>
+            </dl>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="ticker" id="ticker" aria-label="git-labnote Shield capabilities">
+      <div class="ticker-track">
+        <ul class="ticker-set">{ticker_html(SHIELD_TICKER)}</ul>
+      </div>
+    </div>
+
+    <section class="sec" id="threat" aria-labelledby="threatTitle">
+      <div class="plate sec-in">
+        <header class="rail">
+          <p class="lab rail-n">00 / The threat</p>
+          <h2 class="rail-h" id="threatTitle"><span>Prove the method.</span> <span class="ho">Never leak the source.</span></h2>
+        </header>
+
+        <div class="pain">
+          <p class="manifesto">
+            <b>Small investigative desks now use coding agents on leaked registries, election tallies, and shipping logs.</b>
+            <span>Raw agent transcripts quietly capture .onion drops, PGP keys, Signal handles, GPS fixes, and local usernames. Hide your code and hostile states call your story fabricated AI output; commit raw logs and sources are exposed.</span>
+            <b>git-labnote Shield keeps the verifiable audit trail and strips the forensic footprint.</b>
+          </p>
+
+          <figure class="dial">
+            <svg viewBox="0 0 440 440" role="img" aria-label="git-labnote Shield covering four defensive layers: OPSEC scrub, pre-commit gate, local purge, and signed audit">
+              <circle class="ring" cx="220" cy="220" r="200" />
+              <circle class="dots" cx="220" cy="220" r="172" />
+              <g class="sweep">
+                <line class="hand" x1="220" y1="220" x2="420" y2="220" />
+                <circle class="tip" cx="392" cy="220" r="5" />
+              </g>
+              <g class="sway" style="--d:13s;--a:-7deg;--b:9deg">
+                <path class="arc arc-verm" id="arcOpsec" d="M237.4 419.2A200 200 0 0 0 413.2 271.8" />
+                <text dy="3.8"><textPath href="#arcOpsec" startOffset="50%" text-anchor="middle">OPSEC SCRUB</textPath></text>
+              </g>
+              <g class="sway" style="--d:17s;--a:8deg;--b:-10deg">
+                <path class="arc arc-ink" id="arcGate" d="M79 182.2A146 146 0 0 1 245.3 76.2" />
+                <text class="on-ink" dy="3.8"><textPath href="#arcGate" startOffset="50%" text-anchor="middle">PRE-COMMIT GATE</textPath></text>
+              </g>
+              <g class="sway" style="--d:11s;--a:-8deg;--b:8deg">
+                <path class="arc arc-amber" id="arcPurge" d="M108.4 210.2A112 112 0 0 0 210.2 331.6" />
+                <text dy="3.8"><textPath href="#arcPurge" startOffset="50%" text-anchor="middle">LOG PURGE</textPath></text>
+              </g>
+              <g class="sway" style="--d:15s;--a:7deg;--b:-9deg">
+                <path class="arc arc-ink" id="arcSign" d="M258.3 114.8A112 112 0 0 1 317 276" />
+                <text class="on-ink" dy="3.8"><textPath href="#arcSign" startOffset="50%" text-anchor="middle">SIGNED AUDIT</textPath></text>
+              </g>
+              <circle class="hub" cx="220" cy="220" r="52" />
+              <text class="hub-t" x="220" y="225" text-anchor="middle">SHIELD</text>
+              <path class="reg" d="M50 62l12 12M62 62l-12 12" />
+              <path class="reg" d="M58 366l12 12M70 366l-12 12" />
+              <path class="reg reg-v" d="M384 40l12 12M396 40l-12 12" />
+            </svg>
+            <figcaption class="lab dial-cap">Fig. 02 / Four local layers, zero telemetry</figcaption>
+          </figure>
+        </div>
+
+        {shield_strip_html()}
+
+        <div class="limits">
+          <div>
+            <p class="lab">What Shield mitigates</p>
+            <h3>Deterministic local safety net</h3>
+            <ul>
+              <li>Strips Tor .onion addresses, PGP fingerprints, Signal/Matrix/Telegram handles, E.164 phone numbers, high-precision GPS coordinates, SSH key blocks, IPv4/IPv6 relays, API keys, emails, home paths, and custom case aliases.</li>
+              <li>Aborts git commits if a leaked pattern or raw agent folder (.specstory, .claude, .cursor) enters the repository tree.</li>
+              <li>Inventories and purges residual local agent logs tied to the repo so device seizures expose less forensic history.</li>
+              <li>Pairs cleanly with MAT2 and Dangerzone in offline investigative workflows with zero third-party Python dependencies.</li>
+            </ul>
+          </div>
+          <div class="lim-no">
+            <p class="lab">Honest threat-model limits</p>
+            <h3>What pattern scrubbing cannot do</h3>
+            <ul>
+              <li>Cannot detect novel natural-language paraphrases that indirectly identify a source without using a structured identifier or alias listed in .labnoteignore.</li>
+              <li>Cannot protect prompts already sent to third-party cloud LLM APIs; our threat guides explicitly pair Shield with local models (Ollama, llama.cpp) or zero-retention endpoints.</li>
+              <li>Never replaces human editorial review, which is why every entry ships unchecked until an editor signs off.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec sec-tight" id="defense" aria-labelledby="defTitle">
+      <div class="plate sec-in">
+        <header class="rail">
+          <p class="lab rail-n">01 / Deterministic defense</p>
+          <h2 class="rail-h" id="defTitle"><span>Three gates.</span> <span>Zero uploads.</span></h2>
+        </header>
+        <div class="intro">
+          <p>Built strictly on the Python 3.10+ standard library so digital-security trainers and auditors can read every line of code in an afternoon, with no network sockets and no external supply chain.</p>
+        </div>
+        {shield_pipeline_html()}
+      </div>
+    </section>
+
+    <section class="well" id="demo" aria-labelledby="demoTitle">
+      <div class="plate">
+        <header class="rail">
+          <p class="lab rail-n">02 / Live provenance artifact</p>
+          <h2 class="rail-h" id="demoTitle"><span>Real OPSEC scrub.</span> <span>Live in browser.</span></h2>
+        </header>
+        <div class="intro">
+          <p class="lab">Fig. 03 / Generated by labnote --profile shield</p>
+          <p>A synthetic cross-border procurement investigation session seeded with realistic fake identifiers: a Tor .onion mirror, PGP fingerprint, Signal handle, Matrix ID, phone number, GPS coordinates, IPv6 relay, API key, email, local path, and custom source codename. Click Apply local redactor to watch all 11 items scrub locally.</p>
+        </div>
+
+        <div class="camp-rail">
+          <div class="camp-keys" role="group" aria-label="Profile">{key_btn}</div>
+          <dl class="camp-meta" id="campMeta"></dl>
+        </div>
+
+        {demo_html(demo, True)}
+
+        <footer class="well-foot mono">
+          <span class="proof">0 B uploaded</span>
+          <span>Every redaction count and committed file above comes from an actual labnote --profile shield CLI run checked at build time.</span>
+        </footer>
+      </div>
+    </section>
+
+    <section class="sec" id="roadmap" aria-labelledby="roadTitle">
+      <div class="plate sec-in">
+        <header class="rail">
+          <p class="lab rail-n">03 / 9-month roadmap &amp; deliverables</p>
+          <h2 class="rail-h" id="roadTitle"><span>Nine months.</span> <span>Four milestones.</span></h2>
+        </header>
+        <div class="intro">
+          <p>Proposed to the Open Technology Fund (Internet Freedom Fund, Technology Development) as a 9-month, deliverable-gated open-source project. Zero scope overlap with core academic archiving: OTF funds exclusively OPSEC redaction, blocking leak gates, local transcript purge, signed manifests, multilingual guides, paid pilots with four at-risk data teams, and an independent digital-security audit.</p>
+        </div>
+        <div class="road-block">
+          <div class="road-head"><h3 class="sub-h">Payment-on-delivery milestones</h3><p class="lab">Targeted May 2027 to January 2028</p></div>
+          <ol class="tl tl-4">{"".join(tl_items)}</ol>
+        </div>
+        <div class="road-block">
+          <div class="road-head"><h3 class="sub-h">Open deliverables</h3><p class="lab">100% open source and openly audited</p></div>
+          <ol class="deliv-grid">{"".join(deliv_cards)}</ol>
+        </div>
+        <div class="rd">
+          <p class="lab">Estimated budget · $95,000 USD</p>
+          <h3 class="rd-h">35% of the budget funds paid frontline pilots and an independent security audit.</h3>
+          <dl class="budget-list">{budget_html}</dl>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="base" id="open">
+    <div class="plate base-in">
+      <p class="lab">04 / Built on open foundations</p>
+      <p class="base-h"><span>Protect the <i class="base-disc" id="baseDisc" aria-hidden="true"></i></span> <span class="fo">source trail.</span></p>
+      <div class="base-row">
+        <a class="base-site" href="{ORIGIN}/shield/">git-labnote.org/shield</a>
+        <a class="btn btn-paper" href="/">Explore core tool</a>
+        <a class="btn btn-paper btn-gh" href="{REPO_URL}" target="_blank" rel="noopener"><svg class="gh-mark" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"/></svg>View on GitHub</a>
+        <p class="lab base-note">Core git-labnote and the Shield profile share one Apache 2.0 codebase with zero runtime dependencies.</p>
+      </div>
+      <dl class="entity">
+        <div class="entity-row"><dt class="lab">Software</dt><dd>Apache 2.0 <span class="entity-note">Shield CLI, pre-commit gate, purge</span></dd></div>
+        <div class="entity-row"><dt class="lab">OPSEC test corpus</dt><dd>CC0 <span class="entity-note">Public synthetic benchmark</span></dd></div>
+        <div class="entity-row"><dt class="lab">Guides &amp; audit</dt><dd>CC BY 4.0 <span class="entity-note">RU, AR, FA, ES + security audit</span></dd></div>
+        <div class="entity-row"><dt class="lab">Applicant</dt><dd>Keith Baumwald <span class="entity-note">First-time individual applicant</span></dd></div>
+      </dl>
+    </div>
+  </footer>
+
+  <script src="/site.js?v={js_ver}"></script>
 </body>
 </html>
 """
@@ -1442,7 +1978,7 @@ Sitemap: {ORIGIN}/sitemap.xml
 
 
 def sitemap():
-    urls = "".join(f"  <url><loc>{ORIGIN}{path}</loc></url>\n" for path in ("/", "/proposal.pdf"))
+    urls = "".join(f"  <url><loc>{ORIGIN}{path}</loc></url>\n" for path in ("/", "/shield/", "/proposal.pdf"))
     return f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</urlset>\n'
 
 
@@ -1475,6 +2011,7 @@ def main():
     DIST.mkdir(exist_ok=True)
     files = {
         "index.html": page(),
+        "shield/index.html": shield_page(),
         "styles.css": CSS_HEAD + TOKENS + css,
         "site.js": js.replace("__PRISM__", json.dumps(PRISM, separators=(",", ":"))),
         "favicon.svg": FAVICON,
@@ -1484,7 +2021,9 @@ def main():
         "_headers": HEADERS,
     }
     for name, text in files.items():
-        (DIST / name).write_text(guard(text, name))
+        target = DIST / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(guard(text, name))
         print(f"wrote dist/{name} ({len(text.encode()) / 1024:.1f} KB)")
     if Path(CHROME).exists():
         render_images()

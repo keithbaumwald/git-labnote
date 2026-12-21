@@ -1,0 +1,2 @@
+# Custom newsroom / case redaction patterns for the Shield example.
+SOURCE_HARBOR_[0-9]+

@@ -1,0 +1,43 @@
+[
+  {
+    "id": "2ae051caa3bb",
+    "commit_sha": "a54589d",
+    "commit_subject": "Cross-check port tenders via exact registry hash joins",
+    "recorded_at": "2026-12-21T11:12:27Z",
+    "agents": [
+      "claude-code"
+    ],
+    "models": [
+      "claude-sonnet-5-5"
+    ],
+    "files_changed": [
+      "~/investigations/port-tenders/src/match_tenders.py"
+    ],
+    "intent_summary": "Cross-check customs manifests in ~/leaks/[REDACTED_CUSTOM].csv against shell-company filings mirrored from http://[REDACTED_ONION]/registry. Use api_key=[REDACTED_SECRET]. If the port inspector confirms via signal: [REDACTED_HANDLE] or [REDACTED_PHONE] near...",
+    "key_decisions": [
+      "Use api_key=[REDACTED_SECRET].",
+      "I matched beneficial-ownership IDs using exact tax-registry hash joins and set a 90-day tender clustering window so routine municipal renewals are not flagged as bid rigging."
+    ],
+    "alternatives_rejected": [
+      "I skipped fuzzy surname matching because transliteration noise produced 14 percent false positives on unrelated local contractors, and excluded pre-2022 entries missing notarized timestamps.",
+      "Keep the exact hash join and switch the clustering threshold to 3 linked bids per fiscal quarter instead of 2.",
+      "Updated src/match_tenders.py to require at least 3 linked bids per fiscal quarter rather than 2, and kept exact tax-registry hash joins as the primary link key.",
+      "Avoided exporting raw customs row indices so published methodology tables cannot be reverse-mapped to individual shipping manifests."
+    ],
+    "redaction_counts": {
+      "secrets": 1,
+      "emails": 1,
+      "paths": 1,
+      "ips": 1,
+      "custom": 1,
+      "opsec": 6
+    },
+    "human_verified": false,
+    "verification_notes": "",
+    "session_ids": [
+      "sess-shield-001"
+    ],
+    "started_at": "2026-12-19T14:05:00Z",
+    "ended_at": "2026-12-19T14:11:30Z"
+  }
+]

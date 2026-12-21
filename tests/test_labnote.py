@@ -42,6 +42,49 @@ class RedactionTests(unittest.TestCase):
         self.assertTrue(any("secret" in h for h in leaks))
         self.assertTrue(any("path" in h for h in leaks))
 
+    def test_shield_profile_scrubs_opsec_identifiers(self) -> None:
+        raw = (
+            "Drop via http://vww6ybal4bd7szmgncyruucpgfkqahzddi37ktceo3ah7ngmcopnpyyd.onion/upload "
+            "PGP: 4A2F 8C19 B7E3 9012 D456 789A BCDE F012 3456 7890 "
+            "contact @source_k:matrix.secure-press.org or signal: @port_clerk_88 "
+            "phone +380 44 555 0199 met near 48.4647, 35.0462 "
+            "relay 2001:db8:85a3::8a2e:370:7334 local ::1 "
+            "key -----BEGIN OPENSSH PRIVATE KEY----- "
+            "and /Users/editor/leaks/SOURCE_HARBOR_09.csv"
+        )
+        redacted, counts = redact_text(raw, extra_patterns=[r"SOURCE_HARBOR_[0-9]+"], profile="shield")
+        self.assertGreaterEqual(counts["opsec"], 7)
+        self.assertEqual(counts["ips"], 1)
+        self.assertEqual(counts["paths"], 1)
+        self.assertEqual(counts["custom"], 1)
+        self.assertIn("::1", redacted)
+        self.assertNotIn(".onion", redacted)
+        self.assertNotIn("4A2F 8C19", redacted)
+        self.assertNotIn("matrix.secure-press.org", redacted)
+        self.assertNotIn("port_clerk_88", redacted)
+        self.assertNotIn("+380 44 555 0199", redacted)
+        self.assertNotIn("48.4647", redacted)
+        self.assertNotIn("BEGIN OPENSSH", redacted)
+        self.assertEqual(scan_leaks(redacted, extra_patterns=[r"SOURCE_HARBOR_[0-9]+"], profile="shield"), [])
+
+    def test_shield_verify_blocks_raw_agent_dir(self) -> None:
+        sample = Path(__file__).resolve().parent.parent / "examples" / "sample_claude_session.jsonl"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "press-desk"
+            repo.mkdir()
+            subprocess.run(["git", "-C", str(repo), "init"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "desk@example.org"], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "Desk"], check=True)
+            (repo / "analysis.py").write_text("print('ok')\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-m", "Add procurement audit"], check=True, capture_output=True)
+            self.assertEqual(cli_main(["init", "--repo", str(repo), "--profile", "shield", "--pre-commit"]), 0)
+            self.assertTrue((repo / ".git" / "hooks" / "pre-commit").is_file())
+            self.assertEqual(cli_main(["capture", "--repo", str(repo), "--session", str(sample)]), 0)
+            self.assertEqual(cli_main(["verify", "--repo", str(repo)]), 0)
+            (repo / ".specstory").mkdir()
+            self.assertEqual(cli_main(["verify", "--repo", str(repo)]), 1)
+
 
 class AdapterTests(unittest.TestCase):
     def test_parse_claude_code_extracts_models_and_files(self) -> None:

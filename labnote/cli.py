@@ -22,12 +22,21 @@ from labnote.export import (
     save_records,
 )
 from labnote.extract import distill_sessions
-from labnote.redact import load_ignore_patterns, scan_leaks
+from labnote.redact import VALID_PROFILES, load_ignore_patterns, scan_leaks
+
+_RAW_AGENT_DIRS = (".specstory", ".claude", ".cursor")
 
 _DEFAULT_IGNORE = """# Custom regex patterns to redact from PROVENANCE.md and ro-crate-metadata.json.
 # One Python regular expression per line. Blank lines and # comments are ignored.
 # Example:
 # INTERNAL_DATASET_[0-9]+
+"""
+
+_SHIELD_IGNORE = """# git-labnote Shield custom source-protection regexes (one Python regex per line).
+# Add whistleblower codenames, case numbers, leaked archive filenames, or local newsroom identifiers.
+# Example:
+# SOURCE_[A-Z0-9_-]+
+# LEAK_ARCHIVE_[0-9]{4}
 """
 
 _HOOK_SCRIPT = """#!/bin/sh
@@ -36,6 +45,15 @@ if command -v labnote >/dev/null 2>&1; then
   labnote capture --repo "$(git rev-parse --show-toplevel)" >/dev/null 2>&1 || true
 else
   echo "git-labnote reminder: run 'labnote capture' to record AI decision provenance."
+fi
+exit 0
+"""
+
+_PRE_COMMIT_SHIELD_SCRIPT = """#!/bin/sh
+# Blocking git-labnote Shield pre-commit leak gate
+ROOT="$(git rev-parse --show-toplevel)"
+if command -v labnote >/dev/null 2>&1; then
+  labnote verify --repo "$ROOT" --profile shield || exit 1
 fi
 exit 0
 """
@@ -70,15 +88,30 @@ def _validate_ro_crate(path: Path) -> list[str]:
     return errors
 
 
+def _load_repo_profile(repo_root: Path) -> str:
+    cfg_path = repo_root / ".labnote.json"
+    if cfg_path.is_file():
+        try:
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            prof = str(cfg.get("profile") or "default")
+            if prof in VALID_PROFILES:
+                return prof
+        except json.JSONDecodeError:
+            pass
+    return "default"
+
+
 def _cmd_init(args: argparse.Namespace) -> int:
     repo_root = Path(args.repo).resolve()
     repo_root.mkdir(parents=True, exist_ok=True)
+    profile = args.profile or "default"
     cfg_path = repo_root / ".labnote.json"
     if not cfg_path.exists():
         cfg = {
             "version": __version__,
             "repo_name": repo_root.name,
             "repo_url": args.repo_url or "",
+            "profile": profile,
             "provenance_file": str(PROVENANCE_REL),
             "ro_crate_file": str(ROCRATE_REL),
         }
@@ -86,23 +119,32 @@ def _cmd_init(args: argparse.Namespace) -> int:
 
     ignore_path = repo_root / ".labnoteignore"
     if not ignore_path.exists():
-        ignore_path.write_text(_DEFAULT_IGNORE, encoding="utf-8")
+        ignore_path.write_text(_SHIELD_IGNORE if profile == "shield" else _DEFAULT_IGNORE, encoding="utf-8")
 
     hook_note = ""
-    if args.hook:
+    if args.hook or args.pre_commit:
         hooks_dir = repo_root / ".git" / "hooks"
         if hooks_dir.is_dir():
-            hook_path = hooks_dir / "post-commit"
-            if hook_path.exists() and "git-labnote" not in hook_path.read_text(encoding="utf-8", errors="replace"):
-                print(f"Skipping existing non-labnote hook at {hook_path}", file=sys.stderr)
-            else:
-                hook_path.write_text(_HOOK_SCRIPT, encoding="utf-8")
-                hook_path.chmod(hook_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-                hook_note = f" Installed post-commit hook at {hook_path}."
+            if args.hook:
+                hook_path = hooks_dir / "post-commit"
+                if hook_path.exists() and "git-labnote" not in hook_path.read_text(encoding="utf-8", errors="replace"):
+                    print(f"Skipping existing non-labnote hook at {hook_path}", file=sys.stderr)
+                else:
+                    hook_path.write_text(_HOOK_SCRIPT, encoding="utf-8")
+                    hook_path.chmod(hook_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                    hook_note += f" Installed post-commit hook at {hook_path}."
+            if args.pre_commit:
+                pre_path = hooks_dir / "pre-commit"
+                if pre_path.exists() and "git-labnote" not in pre_path.read_text(encoding="utf-8", errors="replace"):
+                    print(f"Skipping existing non-labnote hook at {pre_path}", file=sys.stderr)
+                else:
+                    pre_path.write_text(_PRE_COMMIT_SHIELD_SCRIPT, encoding="utf-8")
+                    pre_path.chmod(pre_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                    hook_note += f" Installed blocking pre-commit leak gate at {pre_path}."
         else:
-            print("No .git/hooks directory found; skipped --hook.", file=sys.stderr)
+            print("No .git/hooks directory found; skipped hook install.", file=sys.stderr)
 
-    print(f"Initialized git-labnote in {repo_root}.{hook_note}")
+    print(f"Initialized git-labnote ({profile} profile) in {repo_root}.{hook_note}")
     return 0
 
 
@@ -121,6 +163,7 @@ def _cmd_capture(args: argparse.Namespace) -> int:
     repo_root = Path(args.repo).resolve()
     repo_root.mkdir(parents=True, exist_ok=True)
     extra_patterns = load_ignore_patterns(repo_root)
+    profile = args.profile or _load_repo_profile(repo_root)
 
     explicit = bool(args.session)
     if explicit:
@@ -142,6 +185,7 @@ def _cmd_capture(args: argparse.Namespace) -> int:
         extra_patterns=extra_patterns,
         explicit_sessions=explicit,
         verify_human_note=args.verify_human,
+        profile=profile,
     )
 
     records = merge_record(load_records(repo_root), entry)
@@ -155,7 +199,7 @@ def _cmd_capture(args: argparse.Namespace) -> int:
 
     red_total = sum(entry.redaction_counts.values())
     print(
-        f"Captured entry {entry.id} ({entry.commit_sha}): "
+        f"Captured entry {entry.id} ({entry.commit_sha}, profile={profile}): "
         f"{len(entry.key_decisions)} decisions, {len(entry.alternatives_rejected)} rejected, "
         f"{red_total} redacted."
     )
@@ -166,6 +210,7 @@ def _cmd_capture(args: argparse.Namespace) -> int:
 def _cmd_verify(args: argparse.Namespace) -> int:
     repo_root = Path(args.repo).resolve()
     extra_patterns = load_ignore_patterns(repo_root)
+    profile = args.profile or _load_repo_profile(repo_root)
     prov_path = repo_root / PROVENANCE_REL
     crate_path = repo_root / ROCRATE_REL
 
@@ -178,8 +223,14 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     for target in (prov_path, crate_path):
         if target.is_file():
             content = target.read_text(encoding="utf-8", errors="replace")
-            for hit in scan_leaks(content, extra_patterns):
+            for hit in scan_leaks(content, extra_patterns, profile=profile):
                 leak_hits.append(f"{target.name}: {hit}")
+
+    if profile == "shield":
+        for raw_dir in _RAW_AGENT_DIRS:
+            candidate = repo_root / raw_dir
+            if candidate.exists():
+                leak_hits.append(f"{raw_dir}: raw AI transcript directory present in repository tree")
 
     records = load_records(repo_root)
     verified = sum(1 for r in records if r.human_verified)
@@ -192,9 +243,29 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         return 1
 
     print(
-        f"OK: valid RO-Crate 1.1 metadata, 0 leaks across {PROVENANCE_REL} and {ROCRATE_REL}, "
+        f"OK ({profile} profile): valid RO-Crate 1.1 metadata, 0 leaks across {PROVENANCE_REL} and {ROCRATE_REL}, "
         f"{verified}/{len(records)} entries human-verified."
     )
+    return 0
+
+
+def _cmd_audit_logs(args: argparse.Namespace) -> int:
+    repo_root = Path(args.repo).resolve()
+    found = discover_claude_sessions(repo_root) + discover_codex_sessions(repo_root)
+    if not found:
+        print(f"No residual local AI session transcripts found for {repo_root}.")
+        return 0
+    for path in found:
+        size = path.stat().st_size if path.is_file() else 0
+        print(f"FOUND ({size} bytes): {path}")
+    if args.purge:
+        if not args.yes:
+            print("Refusing to purge without --yes. Re-run with --purge --yes to delete listed local logs.", file=sys.stderr)
+            return 2
+        for path in found:
+            if path.is_file():
+                path.unlink()
+                print(f"PURGED: {path}")
     return 0
 
 
@@ -234,21 +305,31 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_init = sub.add_parser("init", help="Initialize .labnote.json, .labnoteignore, and optional git hook.")
+    p_init = sub.add_parser("init", help="Initialize .labnote.json, .labnoteignore, and optional git hooks.")
     p_init.add_argument("--repo", default=".", help="Repository path (default: current directory).")
     p_init.add_argument("--repo-url", default="", help="Optional canonical repository URL for RO-Crate.")
+    p_init.add_argument("--profile", choices=VALID_PROFILES, default="default", help="Redaction profile (default or shield).")
     p_init.add_argument("--hook", action="store_true", help="Install a non-blocking post-commit git hook.")
+    p_init.add_argument("--pre-commit", action="store_true", help="Install a blocking pre-commit leak gate.")
     p_init.set_defaults(func=_cmd_init)
 
     p_cap = sub.add_parser("capture", help="Capture and redact AI session decisions into PROVENANCE.md and RO-Crate.")
     p_cap.add_argument("--repo", default=".", help="Repository path (default: current directory).")
+    p_cap.add_argument("--profile", choices=VALID_PROFILES, default=None, help="Override configured redaction profile.")
     p_cap.add_argument("--session", action="append", default=[], help="Explicit session transcript path (repeatable).")
     p_cap.add_argument("--verify-human", default=None, help="Optional note marking this entry as human-verified.")
     p_cap.set_defaults(func=_cmd_capture)
 
     p_ver = sub.add_parser("verify", help="Validate RO-Crate 1.1 structure and scan for privacy/secret leaks.")
     p_ver.add_argument("--repo", default=".", help="Repository path (default: current directory).")
+    p_ver.add_argument("--profile", choices=VALID_PROFILES, default=None, help="Override configured redaction profile.")
     p_ver.set_defaults(func=_cmd_verify)
+
+    p_aud = sub.add_parser("audit-logs", help="List (and optionally purge) residual local AI transcripts for this repo.")
+    p_aud.add_argument("--repo", default=".", help="Repository path (default: current directory).")
+    p_aud.add_argument("--purge", action="store_true", help="Delete listed local transcripts (requires --yes).")
+    p_aud.add_argument("--yes", action="store_true", help="Confirm destructive purge of local transcripts.")
+    p_aud.set_defaults(func=_cmd_audit_logs)
 
     p_dis = sub.add_parser("disclosure", help="Print journal-ready AI disclosure paragraph, JOSS/rOpenSci checklist, and CITATION.cff snippet.")
     p_dis.add_argument("--repo", default=".", help="Repository path (default: current directory).")

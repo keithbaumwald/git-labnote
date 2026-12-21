@@ -34,6 +34,19 @@ python3 -m labnote.cli disclosure --repo examples/out
 
 See generated examples across three disciplines: [climate (Claude Code)](examples/out-climate/), [bioinformatics (Codex CLI)](examples/out-bio/), and [economics (Cursor)](examples/out-econ/).
 
+## Extensions: git-labnote Shield (OPSEC & source protection)
+
+Live demo: [git-labnote.org/shield](https://git-labnote.org/shield).
+
+For investigative journalism, OSINT, and human-rights data repositories, `--profile shield` extends the deterministic local redactor to scrub Tor `.onion` addresses, PGP fingerprints, Signal/Matrix/Telegram handles, E.164 phone numbers, high-precision GPS coordinates, SSH/PEM private key headers, and non-loopback IPv6 addresses, installs a blocking `pre-commit` leak gate (rejecting raw `.specstory`, `.claude`, and `.cursor` folders), and adds `labnote audit-logs` to inventory or purge residual local transcripts:
+
+```bash
+python3 -m labnote.cli init --repo . --profile shield --pre-commit
+python3 -m labnote.cli capture --repo . --session examples/sample_press_osint.jsonl
+python3 -m labnote.cli verify --repo .
+python3 -m labnote.cli audit-logs --repo .
+```
+
 ## How it compares
 
 | Tool | What it captures | Scientific metadata | Raw transcript exposure |
