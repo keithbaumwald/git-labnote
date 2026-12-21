@@ -876,12 +876,12 @@ def deliverable_marks(item):
 def roadmap_html(schedule, deliverables, period):
     total = len(schedule)
     months = []
-    for n, (month, year, text) in enumerate(schedule, 1):
+    for n, (_month, _year, text) in enumerate(schedule, 1):
         cls = " is-first" if n == 1 else " is-last" if n == total else ""
         months.append(
             f'<li class="tl-step{cls}">'
-            f'<div class="tl-top"><span class="tl-n mono">{n:02d}</span>'
-            f'<h4 class="tl-m">{esc(month)} <span>{esc(year)}</span></h4></div>'
+            f'<div class="tl-top"><span class="tl-n mono">P{n:02d}</span>'
+            f'<h4 class="tl-m">Phase {n}</h4></div>'
             f'<div class="tl-rail" aria-hidden="true"><i class="tl-dot"></i></div>'
             f'<p class="tl-p">{inline_md(text)}</p></li>'
         )
@@ -898,11 +898,11 @@ def roadmap_html(schedule, deliverables, period):
         )
     artifacts = "".join(f"<div><dt><code>{esc(name)}</code></dt><dd>{inline_md(text[0].upper() + text[1:])}</dd></div>" for name, text in readme_artifacts())
     return f"""<div class="road-block">
-<div class="road-head"><h3 class="sub-h">Schedule</h3><p class="lab">{esc(period)}</p></div>
+<div class="road-head"><h3 class="sub-h">Release phases</h3><p class="lab">Prototype v0.1 to v1.0</p></div>
 <ol class="tl">{"".join(months)}</ol>
 </div>
 <div class="road-block">
-<div class="road-head"><h3 class="sub-h">What exists at the end</h3><p class="lab">Open licenses &amp; DOI archives</p></div>
+<div class="road-head"><h3 class="sub-h">Open deliverables</h3><p class="lab">Open licenses &amp; DOI archives</p></div>
 <ol class="deliv-grid">{"".join(cards)}</ol>
 </div>
 <div class="rd">
@@ -1224,11 +1224,11 @@ def page():
       <a class="wordmark" href="#top" aria-label="git-labnote home">{mark()}<span>GIT-LABNOTE</span></a>
       <nav class="bar-nav" aria-label="Sections">
         <a href="#video">Tour</a>
+        <a href="#pipeline">Pipeline</a>
         <a href="#demo">Demo</a>
         <a href="#roadmap">Roadmap</a>
         <a href="#extensions">Extensions</a>
         <a href="{REPO_URL}" target="_blank" rel="noopener">GitHub</a>
-        <a href="/proposal.pdf?v={pdf_ver}" target="_blank" rel="noopener">PDF</a>
       </nav>
       <p class="bar-tele" aria-hidden="true"><span id="utc"></span><span class="tele-loc">Apache 2.0 · RO-Crate&nbsp;1.1</span></p>
     </div>
@@ -1255,7 +1255,7 @@ def page():
             <div class="hero-acts">
               <a class="btn" href="#video">Interactive tour</a>
               <a class="btn btn-soft" href="#demo">Inspect live demo</a>
-              <a class="btn btn-soft" href="/proposal.pdf?v={pdf_ver}" target="_blank" rel="noopener">Read 5-page PDF</a>
+              <a class="btn btn-soft" href="#extensions">Extensions</a>
             </div>
           </div>
           <div class="hero-side">
@@ -1406,11 +1406,11 @@ def page():
     <section class="sec" id="roadmap" aria-labelledby="roadTitle">
       <div class="plate sec-in">
         <header class="rail">
-          <p class="lab rail-n">04 / {months}-month roadmap &amp; deliverables</p>
-          <h2 class="rail-h" id="roadTitle"><span>{months} months.</span> <span>{count.capitalize()} open deliverables.</span></h2>
+          <p class="lab rail-n">04 / Technical roadmap &amp; deliverables</p>
+          <h2 class="rail-h" id="roadTitle"><span>{months} phases.</span> <span>{count.capitalize()} open deliverables.</span></h2>
         </header>
         <div class="intro">
-          <p>Proposed to the Research Software Catalyst Fund for {period}. Everything ships open: <a href="{REPO_URL}" target="_blank" rel="noopener">Apache 2.0 on GitHub</a>, CC BY 4.0 and CC0 on Zenodo.</p>
+          <p>Everything ships under open licenses: <a href="{REPO_URL}" target="_blank" rel="noopener">Apache 2.0 on GitHub</a>, plus CC BY 4.0 and CC0 specification and test archives on Zenodo.</p>
         </div>
         {roadmap_html(schedule, deliverables, period)}
       </div>
@@ -1453,15 +1453,15 @@ def page():
       <p class="base-h"><span>Keep the <i class="base-disc" id="baseDisc" aria-hidden="true"></i></span> <span class="fo">lab notebook.</span></p>
       <div class="base-row">
         <a class="base-site" href="{ORIGIN}/">git-labnote.org</a>
-        <a class="btn btn-paper" href="/proposal.pdf?v={pdf_ver}" target="_blank" rel="noopener">Read 5-page PDF</a>
+        <a class="btn btn-paper" href="/shield/">Shield extension</a>
         <a class="btn btn-paper btn-gh" href="{REPO_URL}" target="_blank" rel="noopener"><svg class="gh-mark" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"/></svg>View on GitHub</a>
-        <p class="lab base-note">The full plan, budget and schedule are in the five-page proposal.</p>
+        <p class="lab base-note">Pure Python 3.10+ standard library, zero runtime dependencies, zero telemetry.</p>
       </div>
       <dl class="entity">
-        <div class="entity-row"><dt class="lab">Software</dt><dd>Apache 2.0 <span class="entity-note">CLI, git hook, CI leak gate</span></dd></div>
-        <div class="entity-row"><dt class="lab">Profile and report</dt><dd>CC BY 4.0 <span class="entity-note">Zenodo, with DOI</span></dd></div>
-        <div class="entity-row"><dt class="lab">Redaction test corpus</dt><dd>CC0 <span class="entity-note">Zenodo, with DOI</span></dd></div>
-        <div class="entity-row"><dt class="lab">Author</dt><dd>Keith Baumwald <span class="entity-note">Applying as an individual</span></dd></div>
+        <div class="entity-row"><dt class="lab">Software</dt><dd>Apache 2.0 <span class="entity-note">CLI, git hooks, CI leak gate</span></dd></div>
+        <div class="entity-row"><dt class="lab">Profile and reports</dt><dd>CC BY 4.0 <span class="entity-note">Open specification &amp; docs</span></dd></div>
+        <div class="entity-row"><dt class="lab">Redaction test corpus</dt><dd>CC0 <span class="entity-note">Public leak-gate benchmark</span></dd></div>
+        <div class="entity-row"><dt class="lab">Maintainer</dt><dd>Keith Baumwald <span class="entity-note">Open-source project</span></dd></div>
       </dl>
     </div>
   </footer>
@@ -1544,24 +1544,24 @@ def shield_page():
     )
     milestones = [
         (
-            "Months 1 to 3",
-            "M1",
+            "Phase 1",
+            "P01",
             "Expand --profile shield across five coding agents with Cyrillic, Arabic, Farsi, and Spanish alias rules; harden blocking pre-commit hooks and cross-OS labnote audit-logs --purge; publish synthetic OPSEC Test Corpus v1.0.",
         ),
         (
-            "Months 4 to 5",
-            "M2",
+            "Phase 2",
+            "P02",
             "Ship offline Ed25519 and OpenPGP signed methodology manifests with SHA-256 script hashes, plus offline-first OPSEC and local-LLM pairing guides translated into Russian, Arabic, Farsi, and Spanish.",
         ),
         (
-            "Months 6 to 8",
-            "M3",
-            "Run paid three-week field pilots with four independent investigative journalism or HRD data teams operating in repressive contexts, alongside an independent digital-security and local-forensics red-team audit.",
+            "Phase 3",
+            "P03",
+            "Run structured field trials with investigative journalism and human-rights data teams operating under strict threat models, alongside an independent digital-security and local-forensics red-team audit.",
         ),
         (
-            "Month 9",
-            "M4",
-            "Remediate all security audit findings and field usability issues, ship signed reproducible v1.0 releases under Apache 2.0, and distribute through GIJN, Access Now Helpline, and digital-security trainer networks.",
+            "Phase 4",
+            "P04",
+            "Remediate all security audit findings and field usability issues, ship signed reproducible v1.0 releases under Apache 2.0, and publish trainer quickstarts for investigative and digital-security networks.",
         ),
     ]
     tl_items = []
@@ -1578,7 +1578,7 @@ def shield_page():
         ("Apache 2.0 on GitHub", "git-labnote Shield v1.0: hardened OPSEC redactor across 5 coding agents, blocking pre-commit leak gate, cross-OS local transcript purge, and signed methodology manifests."),
         ("CC0", "Synthetic OPSEC Redaction Test Corpus v1.0 seeded with fake whistleblower handles, .onion drops, PGP keys, GPS fixes, and multilingual aliases so other tools can benchmark leak prevention safely."),
         ("CC BY 4.0", "Offline-first OPSEC and local-LLM pairing quickstarts in English, Russian, Arabic, Farsi, and Spanish for investigative desks and digital-security trainers."),
-        ("CC BY 4.0", "Public field-pilot evaluation across four anonymized at-risk data teams plus the complete independent digital-security and local-forensics audit report."),
+        ("CC BY 4.0", "Public field-trial notes across anonymized investigative data teams plus the complete independent digital-security and local-forensics audit report."),
     ]
     deliv_cards = []
     for n, (lic, text) in enumerate(deliverables, 1):
@@ -1589,17 +1589,14 @@ def shield_page():
             f'<div class="deliv-marks">{deliverable_marks(lic)}</div></div>'
             f'<p class="deliv-p">{esc(text)}</p></li>'
         )
-    budget_rows = [
-        ("Software engineering, threat corpus, and documentation (90 days at $600/day)", "$54,000", False),
-        ("Paid field pilots with 4 at-risk investigative journalism / HRD data teams ($4,500 each)", "$18,000", False),
-        ("Independent digital-security and local-forensics red-team audit", "$15,000", False),
-        ("Multilingual OPSEC guide localization (RU, AR, FA, ES) and cross-OS test harness", "$8,000", False),
-        ("Indirect costs", "$0", False),
-        ("Total (9 months, deliverable-gated payment-on-delivery milestones)", "$95,000", True),
+    shield_cmds = [
+        ("labnote init --profile shield --pre-commit", "Writes .labnote.json with the Shield profile, seeds a source-protection .labnoteignore template, and installs a blocking pre-commit leak gate."),
+        ("labnote verify --profile shield", "Fails non-zero if any OPSEC pattern, secret, email, path, IP, custom alias, or raw agent folder (.specstory, .claude, .cursor) appears in the repository tree."),
+        ("labnote audit-logs --repo .", "Lists residual local Claude Code and Codex CLI transcripts tied to the repository so reporters can inspect and explicitly purge them with --purge --yes."),
     ]
-    budget_html = "".join(
-        f'<div{" class=\"is-total\"" if total else ""}><dt>{esc(label)}</dt><dd>{esc(amt)}</dd></div>'
-        for label, amt, total in budget_rows
+    shield_ship_html = "".join(
+        f"<div><dt><code>{esc(cmd)}</code></dt><dd>{esc(summary)}</dd></div>"
+        for cmd, summary in shield_cmds
     )
     key_btn = (
         f'<button type="button" class="camp-key" data-demo="shield" aria-controls="demo-shield" aria-pressed="true">'
@@ -1692,7 +1689,7 @@ def shield_page():
             <p class="hero-sub">git-labnote Shield is an offline, zero-dependency profile built on git-labnote for investigative journalists, OSINT desks, and human-rights researchers. It strips whistleblower metadata before commit, blocks raw agent folders, and audits residual local transcripts for safe purge.</p>
             <div class="hero-acts">
               <a class="btn" href="#demo">Inspect live demo</a>
-              <a class="btn btn-soft" href="#roadmap">9-month plan</a>
+              <a class="btn btn-soft" href="#roadmap">Roadmap</a>
               <a class="btn btn-soft" href="/">Core tool</a>
             </div>
           </div>
@@ -1844,14 +1841,14 @@ def shield_page():
     <section class="sec" id="roadmap" aria-labelledby="roadTitle">
       <div class="plate sec-in">
         <header class="rail">
-          <p class="lab rail-n">03 / 9-month roadmap &amp; deliverables</p>
-          <h2 class="rail-h" id="roadTitle"><span>Nine months.</span> <span>Four milestones.</span></h2>
+          <p class="lab rail-n">03 / Technical roadmap &amp; deliverables</p>
+          <h2 class="rail-h" id="roadTitle"><span>Four phases.</span> <span>Open and auditable.</span></h2>
         </header>
         <div class="intro">
-          <p>Proposed to the Open Technology Fund (Internet Freedom Fund, Technology Development) as a 9-month, deliverable-gated open-source project. Zero scope overlap with core academic archiving: OTF funds exclusively OPSEC redaction, blocking leak gates, local transcript purge, signed manifests, multilingual guides, paid pilots with four at-risk data teams, and an independent digital-security audit.</p>
+          <p>Shield builds directly on the zero-dependency <a href="/">git-labnote</a> core, adding OPSEC redaction, blocking pre-commit leak gates, local transcript purge, signed manifests, multilingual guides, and independent security auditing under open licenses.</p>
         </div>
         <div class="road-block">
-          <div class="road-head"><h3 class="sub-h">Payment-on-delivery milestones</h3><p class="lab">Targeted May 2027 to January 2028</p></div>
+          <div class="road-head"><h3 class="sub-h">Release phases</h3><p class="lab">Prototype v0.1 to hardened v1.0</p></div>
           <ol class="tl tl-4">{"".join(tl_items)}</ol>
         </div>
         <div class="road-block">
@@ -1859,9 +1856,9 @@ def shield_page():
           <ol class="deliv-grid">{"".join(deliv_cards)}</ol>
         </div>
         <div class="rd">
-          <p class="lab">Estimated budget · $95,000 USD</p>
-          <h3 class="rd-h">35% of the budget funds paid frontline pilots and an independent security audit.</h3>
-          <dl class="budget-list">{budget_html}</dl>
+          <p class="lab">Running today, v{esc(demo["version"])}</p>
+          <h3 class="rd-h">Pure Python 3.10+ standard library, zero runtime dependencies. Three Shield commands ship in the prototype.</h3>
+          <dl class="ship-list">{shield_ship_html}</dl>
         </div>
       </div>
     </section>
@@ -1881,7 +1878,7 @@ def shield_page():
         <div class="entity-row"><dt class="lab">Software</dt><dd>Apache 2.0 <span class="entity-note">Shield CLI, pre-commit gate, purge</span></dd></div>
         <div class="entity-row"><dt class="lab">OPSEC test corpus</dt><dd>CC0 <span class="entity-note">Public synthetic benchmark</span></dd></div>
         <div class="entity-row"><dt class="lab">Guides &amp; audit</dt><dd>CC BY 4.0 <span class="entity-note">RU, AR, FA, ES + security audit</span></dd></div>
-        <div class="entity-row"><dt class="lab">Applicant</dt><dd>Keith Baumwald <span class="entity-note">First-time individual applicant</span></dd></div>
+        <div class="entity-row"><dt class="lab">Maintainer</dt><dd>Keith Baumwald <span class="entity-note">Open-source project</span></dd></div>
       </dl>
     </div>
   </footer>
@@ -1978,7 +1975,7 @@ Sitemap: {ORIGIN}/sitemap.xml
 
 
 def sitemap():
-    urls = "".join(f"  <url><loc>{ORIGIN}{path}</loc></url>\n" for path in ("/", "/shield/", "/proposal.pdf"))
+    urls = "".join(f"  <url><loc>{ORIGIN}{path}</loc></url>\n" for path in ("/", "/shield/"))
     return f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</urlset>\n'
 
 
