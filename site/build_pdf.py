@@ -39,7 +39,7 @@ TMP = site.SITE / ".proposal.html"
 CHROME = site.CHROME
 MAX_PAGES = 5
 SIZES = (11.0, 10.8, 10.6, 10.4, 10.2, 10.0, 9.8, 9.6)  # body type in points, largest first
-FIGURE_SECTION = 2  # the figure follows the first paragraph of this section (the plan), counting from 1
+FIGURE_SECTION = 3  # the figure follows the first paragraph of this section (proposed approach), counting from 1
 
 # Page geometry in inches. PRINT_CSS and the paginator both read these.
 PAGE_H, TOP, BOTTOM, FIRST_TOP, BAND_MIN = 11.0, 0.68, 0.82, 0.32, 2.7
