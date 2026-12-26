@@ -12,11 +12,11 @@ Everything in the interactive artifact is read at build time from ../examples:
 the three raw sample transcripts and the files git-labnote generated from them.
 Sensitive spans are found with the tool's own redaction patterns, and the build
 stops if the spans it marks disagree with the redaction audit the tool
-recorded, or if a committed file contains a leak. The roadmap is parsed from
-the proposal Markdown and the README.
+recorded, or if a committed file contains a leak. The roadmap is maintained
+inline in this file, and the summary copy is read from the README.
 
-build_pdf.py and build_video_frames.py import the loaders, the palette, the
-mark and the wireframe figure from this file so the three outputs cannot drift.
+build_video_frames.py imports the loaders, the palette, the mark and the
+wireframe figure from this file so the video and site cannot drift.
 """
 
 import hashlib
@@ -47,7 +47,6 @@ if _env_local.is_file():
 
 _posthog_env = os.environ.get("LABNOTE_POSTHOG", "").strip()
 POSTHOG = Path(_posthog_env) if _posthog_env else None
-PROPOSAL_MD = Path(os.environ.get("LABNOTE_PROPOSAL_MD") or (REPO / "docs" / "proposal.md"))
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 ORIGIN = "https://git-labnote.org"
 REPO_URL = "https://github.com/keithbaumwald/git-labnote"
@@ -152,7 +151,7 @@ FONTS = (
     '&family=Source+Serif+4:ital,opsz,wght@0,8..60,400..700;1,8..60,400..700&display=swap" rel="stylesheet" />'
 )
 
-# The palette. styles.css, the proposal PDF and the video slides all start from this block.
+# The palette. styles.css and the video slides both start from this block.
 TOKENS = """:root {
   /* Enamel surface */
   --paper: #F3F4F1;
@@ -547,41 +546,8 @@ def inline_md(text, new_tab=False):
     return re.sub(r"\[(.+?)\]\((.+?)\)", rf'<a href="\2"{attrs}>\1</a>', text)
 
 
-def proposal_blocks():
-    """The proposal as (kind, payload) blocks, in order. Kinds: h1, meta, h2, p, ul, table."""
-    blocks = []
-    for block in re.split(r"\n\s*\n", PROPOSAL_MD.read_text().strip()):
-        lines = block.split("\n")
-        if block.startswith("# "):
-            blocks.append(("h1", block[2:].strip()))
-        elif block.startswith("## "):
-            blocks.append(("h2", block[3:].strip()))
-        elif block.startswith("|"):
-            blocks.append(("table", [[c.strip() for c in ln.strip().strip("|").split("|")] for ln in lines]))
-        elif block.startswith("- "):
-            blocks.append(("ul", [ln[2:].strip() for ln in lines]))
-        elif not any(kind == "h2" for kind, _ in blocks):
-            blocks.append(("meta", lines))
-        else:
-            blocks.append(("p", " ".join(lines)))
-    return blocks
-
-
 LICENCE = r"(?:Apache 2\.0|CC BY 4\.0|CC0)(?: on \w+)?(?: with DOI)?"
-MONTH = r"\*\*([A-Z][a-z]+) (\d{4})\.\*\* (.+)"
 NUMBER_WORDS = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"]
-
-
-def proposal_list(pattern, what):
-    """The first bullet list in the proposal whose every item matches `pattern`.
-
-    The lists are found by what they contain, not by their heading, because
-    the proposal's headings and wording are still being edited.
-    """
-    for kind, payload in proposal_blocks():
-        if kind == "ul" and all(re.search(pattern, item) for item in payload):
-            return payload
-    sys.exit(f"the proposal has no {what}")
 
 
 def readme():
@@ -845,12 +811,25 @@ def strip_html():
     return f'<dl class="strip">{"".join(out)}</dl>'
 
 
+ROADMAP_PHASES = [
+    "Ship v0.2 with all five adapters and the `.labnoteignore` spec; recruit the four trial maintainers and privacy auditor through RSE and rOpenSci channels; publish the first draft of the synthetic redaction corpus.",
+    "Finalize the RO-Crate 1.1 profile with input from RO-Crate and Zenodo maintainers; release the GitHub Action CI leak gate and `CITATION.cff` updater.",
+    "Run all four two-week lab trials across four disciplines alongside the independent privacy and redaction audit.",
+    "Fix every leak-gate bug and the main usability complaints from the trials; write short Python and R quickstarts for v1.0.",
+    "Archive the RO-Crate profile, test corpus, and candid trial report on Zenodo with DOIs; publish v1.0 and the walkthrough across US-RSE, rOpenSci, and pyOpenSci channels.",
+]
+
+ROADMAP_DELIVERABLES = [
+    "`git-labnote` v1.0 under Apache 2.0 on GitHub: CLI, opt-in git hooks, GitHub Action CI leak gate, and adapters for Claude Code, Codex CLI, Cursor, GitHub Copilot, and Gemini CLI.",
+    "An open AI Decision Provenance RO-Crate Profile v1.0 (CC BY 4.0 on Zenodo with DOI) documenting the JSON-LD mapping for `CreateAction`, `SoftwareApplication`, and `SoftwareSourceCode`.",
+    "A synthetic Privacy and Redaction Test Corpus (CC0 on Zenodo with DOI) of realistic research transcripts seeded with fake keys, emails, home paths, IPs, and cohort identifiers so other tools can test leak prevention safely.",
+    "A public report (CC BY 4.0 on Zenodo with DOI) collecting all four lab trials and the security audit. If researchers turn the hook off after four days because the summaries are annoying, the report will say so and show why.",
+]
+
+
 def roadmap():
-    """(months, deliverables, period) from the proposal's schedule and its list of licensed deliverables."""
-    schedule = [re.match(MONTH, item).groups() for item in proposal_list(MONTH, "dated schedule")]
-    deliverables = proposal_list(LICENCE, "list of licensed deliverables")
-    period = f"{schedule[0][0]} to {schedule[-1][0]} {schedule[-1][1]}"
-    return schedule, deliverables, period
+    """Return evergreen release phases and licensed deliverables."""
+    return ROADMAP_PHASES, ROADMAP_DELIVERABLES
 
 
 LOGO_APACHE = '<svg class="brand-ic" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.529 0h-.05c-1.64 0-1.933 2.879-2.675 2.2-1.292-1.18-2.107-.903-2.522-.431a1.45 1.45 0 0 0-.304.548c-.41 1.48 1.05 3.269-.126 2.616-.98-.545-3.185-1.737-4.026-.552-.168.237-.283.567-.322 1.018C5.3 7.825 7.8 9.619 7.302 9.948c-.66.434-1.973-1.042-2.49-.104a1.2 1.2 0 0 0-.097.232c-.482 1.564 2.925 3.67 2.46 4.125-.417.414-.96-.53-1.632-.14a1 1 0 0 0-.225.175c-.76.778-.012 3.02 2.142 4.216A128 128 0 0 0 5.967 24c.178-.062.39-.125.443-.292.08-.327.57-2.316 1.369-5.014 0 0 .145-.553.412-1.463.246-.842.597-1.99 1.032-3.296a76 76 0 0 1 1.61-4.395c.619-1.527 1.307-3.05 2.046-4.4.716-1.31 1.48-2.455 2.27-3.28 0 0-.79 1.14-1.916 3.425a57 57 0 0 0-1.96 4.47 71 71 0 0 0-1.56 4.424 80 80 0 0 0-1.322 4.673c2.486.82 4.775.002 4.853-1.013v-.022c.058-1.075-1.552-.479-1.514-1.125.038-.65 2.812-.004 3.67-1.4a1.6 1.6 0 0 0 .14-.292c.35-.953-.963-1.046-1.07-1.81-.083-.59 3.46.497 4.6-1.652a3 3 0 0 0 .14-.31c.71-1.85-1.855-2.091-3.057-2.52-1.267-.452 1.324-1.664 2.164-2.95.107-.163.218-.376.25-.6.065-.491-.266-1.032-1.913-1.213-1.076-.118 1.29-2.57-.424-3.73a2 2 0 0 0-.163-.1 2 2 0 0 0-.54-.114"/></svg>'
@@ -873,10 +852,10 @@ def deliverable_marks(item):
     return "".join(marks)
 
 
-def roadmap_html(schedule, deliverables, period):
-    total = len(schedule)
+def roadmap_html(phases, deliverables):
+    total = len(phases)
     months = []
-    for n, (_month, _year, text) in enumerate(schedule, 1):
+    for n, text in enumerate(phases, 1):
         cls = " is-first" if n == 1 else " is-last" if n == total else ""
         months.append(
             f'<li class="tl-step{cls}">'
@@ -1166,9 +1145,8 @@ def walkthrough_html():
 def page():
     demos = [load_demo(cfg) for cfg in DEMOS]
     first = demos[0]
-    schedule, deliverables, period = roadmap()
-    months, count = NUMBER_WORDS[len(schedule)], NUMBER_WORDS[len(deliverables)].lower()
-    pdf_ver = hashlib.sha256(PROPOSAL_MD.read_bytes() + (SITE / "build_pdf.py").read_bytes()).hexdigest()[:8]
+    phases, deliverables = roadmap()
+    months, count = NUMBER_WORDS[len(phases)], NUMBER_WORDS[len(deliverables)].lower()
     css_ver = hashlib.sha256((SITE / "src" / "styles.css").read_bytes()).hexdigest()[:8]
     js_ver = hashlib.sha256((SITE / "src" / "site.js").read_bytes()).hexdigest()[:8]
     keys = "".join(
@@ -1412,7 +1390,7 @@ def page():
         <div class="intro">
           <p>Everything ships under open licenses: <a href="{REPO_URL}" target="_blank" rel="noopener">Apache 2.0 on GitHub</a>, plus CC BY 4.0 and CC0 specification and test archives on Zenodo.</p>
         </div>
-        {roadmap_html(schedule, deliverables, period)}
+        {roadmap_html(phases, deliverables)}
       </div>
     </section>
 
@@ -1436,7 +1414,7 @@ def page():
           </a>
           <div class="ext-card is-soon">
             <div>
-              <div class="ext-top"><span class="lab ext-tag">Planned · Open standards</span><span class="mono lab">2027</span></div>
+              <div class="ext-top"><span class="lab ext-tag">Planned · Open standards</span><span class="mono lab">Upcoming</span></div>
               <h3 class="ext-h">Domain ecosystem profiles</h3>
               <p class="ext-p">Upcoming community extensions built on the same local engine: native R and Quarto bindings for biostatistics and agricultural trials, plus geofence-scrubbing conservation profiles for field ecology teams.</p>
             </div>
@@ -1637,10 +1615,15 @@ def shield_page():
   <meta property="og:description" content="{esc(desc)}" />
   <meta property="og:url" content="{ORIGIN}/shield/" />
   <meta property="og:image" content="{ORIGIN}/og.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="git-labnote Shield: source-safe AI provenance for investigative journalism and human rights." />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="{esc(title)}" />
   <meta name="twitter:description" content="{esc(desc)}" />
   <meta name="twitter:image" content="{ORIGIN}/og.png" />
+  <meta name="twitter:image:alt" content="git-labnote Shield: source-safe AI provenance for investigative journalism and human rights." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
@@ -1958,10 +1941,6 @@ HEADERS = """/*
 /demo.mp4
   Cache-Control: public, max-age=86400
 
-/proposal.pdf
-  Cache-Control: public, max-age=0, must-revalidate
-  Content-Disposition: inline; filename="git-labnote-catalyst-proposal.pdf"
-
 /og-template.html
   X-Robots-Tag: noindex
 """
@@ -2027,9 +2006,9 @@ def main():
         print("rendered dist/og.png, dist/favicon-32.png, dist/apple-touch-icon.png")
     else:
         print("Chrome not found: og.png and the favicon PNGs were not rendered")
-    missing = [name for name in ("demo.mp4", "demo-poster.png", "proposal.pdf") if not (DIST / name).exists()]
+    missing = [name for name in ("demo.mp4", "demo-poster.png") if not (DIST / name).exists()]
     if missing:
-        print(f"still missing from dist/: {', '.join(missing)} (run build_pdf.py and build_video_frames.py)")
+        print(f"still missing from dist/: {', '.join(missing)} (run build_video_frames.py)")
 
 
 CSS_HEAD = """/* git-labnote.org

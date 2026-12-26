@@ -2551,44 +2551,6 @@ code {
   background: var(--verm);
 }
 
-.budget-list {
-  grid-column: 2;
-  margin-top: clamp(22px, 2.4vw, 34px);
-  border-top: 2px solid var(--ink);
-}
-
-.budget-list > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px 24px;
-  padding: 13px 0 14px;
-  border-bottom: 1px solid var(--rule);
-  align-items: baseline;
-}
-
-.budget-list > div.is-total {
-  border-top: 2px solid var(--ink);
-  border-bottom: 2px solid var(--ink);
-  font-weight: 800;
-}
-
-.budget-list dt {
-  font-size: 15px;
-  line-height: 1.45;
-  color: var(--ink-2);
-}
-
-.budget-list > div.is-total dt {
-  color: var(--ink);
-}
-
-.budget-list dd {
-  font: 700 15px/1 var(--font-mono);
-  font-stretch: 82%;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
 /* ---------- 05 The closing band: jet, with the disc ---------- */
 .base {
   background: var(--ink);
@@ -2786,9 +2748,6 @@ code {
   .ext-grid,
   .limits {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .budget-list {
-    grid-column: 1;
   }
   .tl-step {
     display: grid;
